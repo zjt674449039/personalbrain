@@ -174,25 +174,26 @@ srv = str(pb / 'mcp_server.py')
 brain = str(pb / 'brain.py')
 h = pathlib.Path.home()
 
-# 1) WorkBuddy 自动增量挂载（不覆盖已有服务）
-wb_dir = h / '.workbuddy-ai'
-if wb_dir.exists():
-    mcp_f = wb_dir / 'mcp.json'
-    try: data = json.loads(mcp_f.read_text()) if mcp_f.exists() else {}
-    except Exception: data = {}
-    data.setdefault('mcpServers', {})['personalbrain'] = {'command': py, 'args': ['-E', '-s', srv], 'env': {'PB_AGENT': 'workbuddy'}}
-    mcp_f.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-    os.chmod(mcp_f, 0o600)
-    sk_dir = wb_dir / 'skills/personalbrain'
-    sk_dir.mkdir(parents=True, exist_ok=True)
-    (sk_dir / 'SKILL.md').write_text(f'''---
+# 1) WorkBuddy 国内版 (~/.workbuddy) 与国际版 (~/.workbuddy-ai) 自动增量挂载（不覆盖已有服务）
+for wb_name in ('.workbuddy', '.workbuddy-ai'):
+    wb_dir = h / wb_name
+    if wb_dir.exists():
+        mcp_f = wb_dir / 'mcp.json'
+        try: data = json.loads(mcp_f.read_text()) if mcp_f.exists() else {}
+        except Exception: data = {}
+        data.setdefault('mcpServers', {})['personalbrain'] = {'command': py, 'args': ['-E', '-s', srv], 'env': {'PB_AGENT': 'workbuddy'}}
+        mcp_f.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+        os.chmod(mcp_f, 0o600)
+        sk_dir = wb_dir / 'skills/personalbrain'
+        sk_dir.mkdir(parents=True, exist_ok=True)
+        (sk_dir / 'SKILL.md').write_text(f'''---
 name: personalbrain
 description: PersonalBrain 跨客户端本地长期记忆。支持全局偏好与项目记忆双层隔离、压缩记忆优先召回、主题聚类与“当时为什么这么想”回溯。
 ---
 优先调用 personalbrain MCP 工具（传入当前工作区 project_dir）：memory_search / memory_remember / memory_trace / memory_pin / memory_archive。
 未激活 MCP 时降级运行：PB_PROJECT=\"<工作区>\" PB_AGENT=workbuddy \"{py}\" -E -s \"{brain}\" context|remember|trace ...
 ''', encoding='utf-8')
-    print('    已自动接入 WorkBuddy (请记得在连接器管理页右上角自定义连接器点击 Trust)')
+        print(f'    已自动接入 {wb_name} (请记得在连接器管理页右上角自定义连接器点击 Trust)')
 
 # 2) DeepSeek Harness 自动增量挂载（先备份再追加）
 dsh_patch = h / '.dsh/profiles/desktop/cordis.patch.yml'
