@@ -1,0 +1,23 @@
+.venv/
+.arm64/
+node_modules/
+__pycache__/
+*.pyc
+*.db*
+*.log
+*.jsonl
+*.out
+.env
+DIRECTIVE_NEXT.md
+
+# Ignore unpacked Ollama binaries in bin/, keep only portable pb-* launchers
+bin/*
+!bin/pb-claude
+!bin/pb-codex
+!bin/pb-deepseek
+!bin/pb-dashboard
+
+# Ignore runtime artifacts & machine-specific plists, keep only portable PBInstaller.app
+runtime/*
+!runtime/PBInstaller.app/
+!runtime/PBInstaller.app/**

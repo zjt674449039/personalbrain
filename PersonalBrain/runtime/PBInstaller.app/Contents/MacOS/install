@@ -1,0 +1,4 @@
+#!/bin/bash
+PB="$(cd "$(dirname "$0")/../../../.." && pwd)"
+mkdir -p "$HOME/Library/Application Support/PersonalBrain/v01"
+exec "$PB/services.sh" > "$HOME/Library/Application Support/PersonalBrain/v01/services_install.log" 2>&1

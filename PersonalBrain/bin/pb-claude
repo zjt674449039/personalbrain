@@ -1,0 +1,17 @@
+#!/bin/bash
+# Launch Claude Code in any workspace with PersonalBrain hooks + MCP attached (portable across Macs).
+set -eu
+PB="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$PB/.." && pwd)"
+if [ -d "$HOME/.workbuddy-ai/binaries/node/versions" ]; then
+  WB_NODE="$(ls -1d "$HOME/.workbuddy-ai/binaries/node/versions/"*/bin 2>/dev/null | tail -n 1 || true)"
+  [ -n "$WB_NODE" ] && export PATH="$WB_NODE:$PATH"
+fi
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+CLAUDE_BIN="$PB/node_modules/.bin/claude"
+[ -x "$CLAUDE_BIN" ] || CLAUDE_BIN="$(command -v claude)"
+exec "$CLAUDE_BIN" \
+  --model "${PB_CLAUDE_MODEL:-claude-sonnet-4-6}" \
+  --settings "$ROOT/.claude/settings.local.json" \
+  --mcp-config "$PB/runtime/mcp-claude.json" \
+  "$@"

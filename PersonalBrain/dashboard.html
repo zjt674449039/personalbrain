@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4f46e5">
+<link rel="manifest" href="/manifest.json">
+<title>PersonalBrain 运行看板</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+    --green:#16a34a; --green-bg:#dcfce7; --red:#dc2626; --red-bg:#fee2e2;
+    --amber:#d97706; --amber-bg:#fef3c7; --accent:#4f46e5; --accent-bg:#eef2ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:18px}
+  h1{font-size:20px;margin:0;letter-spacing:.2px}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;background:#fff;border:1px solid var(--line);color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip.ok{background:var(--green-bg);color:#166534;border-color:transparent}
+  .chip.warn{background:var(--amber-bg);color:#92400e;border-color:transparent}
+  .spacer{flex:1}
+  .toolbar{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}
+  .toolbar label{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}
+  .grid{display:grid;gap:14px}
+  .services{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:14px}
+  .stats{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:14px}
+  .charts{grid-template-columns:1.5fr 1fr;margin-bottom:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+  .card h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 10px;letter-spacing:.3px}
+  .svc{display:flex;flex-direction:column;gap:6px}
+  .svc .top{display:flex;align-items:center;gap:7px}
+  .dot{width:9px;height:9px;border-radius:50%;background:#9ca3af;flex:none}
+  .dot.ok{background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.15)}
+  .dot.bad{background:var(--red);box-shadow:0 0 0 3px rgba(220,38,38,.15)}
+  .dot.warn{background:var(--amber);box-shadow:0 0 0 3px rgba(217,119,6,.15)}
+  .svc .name{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .svc .meta{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .svc .badge{font-size:11px;padding:1px 7px;border-radius:999px;width:fit-content}
+  .badge.ok{background:var(--green-bg);color:#166534}
+  .badge.bad{background:var(--red-bg);color:#991b1b}
+  .badge.warn{background:var(--amber-bg);color:#92400e}
+  .badge.muted{background:#f3f4f6;color:var(--muted)}
+  .stat .num{font-size:26px;font-weight:700;line-height:1.15}
+  .stat .lbl{font-size:12px;color:var(--muted);margin-top:2px}
+  .stat .sub{font-size:11px;color:var(--muted);margin-top:4px}
+  .bars{display:flex;align-items:flex-end;gap:5px;height:120px;padding-top:6px}
+  .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+  .bar{width:100%;max-width:22px;background:linear-gradient(180deg,#818cf8,#4f46e5);border-radius:4px 4px 2px 2px;min-height:2px;transition:height .3s}
+  .bar.zero{background:#e5e7eb}
+  .bar-lbl{font-size:10px;color:var(--muted);white-space:nowrap}
+  .dist{margin-bottom:10px}
+  .dist .row{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px}
+  .dist .who{width:86px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dist .track{flex:1;height:8px;background:#f1f2f4;border-radius:99px;overflow:hidden}
+  .dist .fill{height:100%;border-radius:99px;background:var(--accent)}
+  .dist .cnt{width:28px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .search{display:flex;gap:8px;margin-bottom:12px}
+  .search input{flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;outline:none;background:#fff}
+  .search input:focus{border-color:#a5b4fc;box-shadow:0 0 0 3px rgba(99,102,241,.15)}
+  .search button{padding:9px 16px;border:none;border-radius:10px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
+  .search button.ghost{background:#fff;color:var(--muted);border:1px solid var(--line)}
+  .list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .list-head h2{margin:0}
+  .hint{font-size:11.5px;color:var(--muted)}
+  .row-item{display:flex;gap:10px;padding:10px 8px;border-top:1px solid #f0f1f3;cursor:pointer;align-items:flex-start;border-radius:8px}
+  .row-item:hover{background:#fafafa}
+  .row-item:first-child{border-top:none}
+  .tag{flex:none;font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600;margin-top:1px}
+  .tag.user{background:var(--accent-bg);color:#3730a3}
+  .tag.assistant{background:#ecfeff;color:#155e75}
+  .kind{flex:none;font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600;margin-top:1px;min-width:38px;text-align:center}
+  .tag-chip{background:#f3f4f6;color:#4b5563;border-radius:999px;padding:0 7px}
+  .pin{font-size:15px;color:#d1d5db;line-height:1}
+  .pin.on{color:#f59e0b}
+  .pin-btn{cursor:pointer;padding:2px 4px;border-radius:6px}
+  .pin-btn:hover{background:#f3f4f6}
+  .src-item{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;white-space:pre-wrap}
+  .src-head{font-size:11.5px;color:var(--muted);margin-bottom:4px}
+  .row-main{flex:1;min-width:0}
+  .row-brief{font-size:13px;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .row-meta{font-size:11.5px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:8px}
+  .row-right{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .src{font-weight:600}
+  .src.claude{color:#7c3aed}.src.codex{color:#0d9488}.src.workbuddy{color:#2563eb}.src.deepseek{color:#ea580c}
+  .empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
+  .overlay{position:fixed;inset:0;background:rgba(17,24,39,.42);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .overlay.show{display:flex}
+  .modal{background:#fff;border-radius:16px;max-width:760px;width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.22);overflow:hidden}
+  .modal-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .modal-head .t{font-weight:600;font-size:15px}
+  .modal-body{padding:16px 18px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13.5px;line-height:1.65;background:#fafafa}
+  .modal-foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  .btn{padding:7px 14px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:13px;cursor:pointer}
+  .btn.primary{background:var(--accent);color:#fff;border-color:transparent}
+  .btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
+  .toast.show{opacity:1}
+  @media (max-width:1000px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
+  @media (max-width:620px){.services{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>PersonalBrain 运行看板</h1>
+    <span class="chip" id="chip-project">项目 —</span>
+    <span class="chip" id="chip-state">状态 —</span>
+    <span class="spacer"></span>
+    <div class="toolbar">
+      <span id="updated">尚未刷新</span>
+      <label><input type="checkbox" id="auto" checked> 每 5 秒自动刷新</label>
+    </div>
+  </header>
+
+  <div id="auth-box" class="card" style="display:none;margin-bottom:14px;border-color:#fca5a5;background:#fef2f2">
+    <div style="font-weight:600;margin-bottom:6px;color:#991b1b">看板已启用本地鉴权保护</div>
+    <div class="hint" style="margin-bottom:8px">请输入 <code>~/Library/Application Support/PersonalBrain/v01/dashboard.token</code> 中的令牌，或在终端运行 <code>PersonalBrain.command</code> 选择 13 自动解锁。</div>
+    <div class="search" style="margin-bottom:0">
+      <input id="tok-in" type="password" placeholder="粘贴 dashboard.token">
+      <button id="btn-auth">解锁</button>
+    </div>
+  </div>
+
+  <div class="grid services" id="services"></div>
+
+  <div class="grid stats" id="stats"></div>
+
+  <div class="grid charts">
+    <div class="card">
+      <h2>近 14 天新增记忆</h2>
+      <div class="bars" id="daily"></div>
+    </div>
+    <div class="card">
+      <h2>来源与角色分布</h2>
+      <div class="dist" id="dist"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="list-head" style="flex-wrap:wrap;gap:8px">
+      <h2>压缩记忆与主题聚类</h2>
+      <span class="hint" id="mem-hint">优先召回压缩记忆 · 保留“当时为什么这么想”与演变链 · 点击查看溯源</span>
+    </div>
+    <div id="clusters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+    <div class="search" style="margin-bottom:10px">
+      <input id="rem-in" placeholder="快速记一条（决定 / 偏好 / 待办，后台自动提炼归类）" autocomplete="off">
+      <select id="rem-scope" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px">
+        <option value="project">当前项目</option>
+        <option value="global">全局偏好</option>
+      </select>
+      <button id="btn-rem">记入</button>
+    </div>
+    <div id="memories"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="search">
+      <input id="q" placeholder="搜索记忆（摘要优先召回，支持中文关键词；输入 原话 可回溯原文）" autocomplete="off">
+      <button id="btn-search">搜索</button>
+      <button id="btn-clear" class="ghost" style="display:none">清除</button>
+    </div>
+    <div class="list-head">
+      <h2 id="list-title">最近记忆</h2>
+      <span class="hint" id="list-hint">点击任意条目查看脱敏原文、归档或恢复</span>
+    </div>
+    <div id="list"></div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="t" id="m-title">记忆详情</span>
+      <span class="hint" id="m-meta"></span>
+    </div>
+    <div class="modal-body" id="m-body"></div>
+    <div class="modal-foot">
+      <button class="btn" id="m-pin" style="display:none">置顶</button>
+      <button class="btn danger" id="m-archive">归档（不删除原文）</button>
+      <button class="btn" id="m-restore" style="display:none">恢复</button>
+      <button class="btn primary" id="m-close">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+let current = null, searching = false, detailId = null, detailKind = 'event', detailPinned = false, activeCluster = '';
+if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
+
+function esc(s){return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmtBytes(n){if(!n) return '0 B';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(n<10&&i>0?1:0)+' '+u[i];}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800);}
+function srcClass(a){return ['claude','codex','workbuddy','deepseek'].includes(a)?a:'';}
+
+function renderServices(svcs){
+  $('#services').innerHTML = svcs.map(s => {
+    let dot='ok', badge='运行中', cls='ok';
+    if (s.name === 'sync') {
+      if (s.last_exit === '0') { dot='ok'; badge='已调度'; cls='ok'; }
+      else if (!s.last_exit || s.last_exit === '(never exited)') { dot='warn'; badge='等待首次运行'; cls='warn'; }
+      else { dot='bad'; badge='上次失败 '+s.last_exit; cls='bad'; }
+    } else if (s.name === 'worker') {
+      if (s.state === 'running') { dot='ok'; badge='运行中'; cls='ok'; }
+      else { dot='bad'; badge='未运行'; cls='bad'; }
+    } else if (!s.ok) { dot='bad'; badge='离线'; cls='bad'; }
+    const lines = [];
+    if (s.port) lines.push('端口 ' + s.port + (s.latency_ms != null ? ' · ' + s.latency_ms + 'ms' : ''));
+    if (s.pid) lines.push('pid ' + s.pid);
+    if (s.model) lines.push('模型 ' + s.model);
+    if (s.name === 'sync') lines.push('已运行 ' + (s.runs || 0) + ' 次 · 每 60s');
+    if (s.name === 'worker') lines.push('自动整理 · 每 10s 轮询');
+    if (s.loaded && s.loaded.length) lines.push('驻留 ' + s.loaded.map(m => m.name + ' (' + fmtBytes(m.size) + ')').join('、'));
+    return `<div class="card svc">
+      <div class="top"><span class="dot ${dot}"></span><span class="name">${esc(s.title)}</span></div>
+      <span class="badge ${cls}">${esc(badge)}</span>
+      <div class="meta" title="${esc(lines.join(' · '))}">${esc(lines[0] || '')}</div>
+      ${lines[1] ? `<div class="meta" title="${esc(lines.slice(1).join(' · '))}">${esc(lines.slice(1).join(' · '))}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function renderStats(st){
+  const cards = [
+    ['总事件', st.total, '原始对话永久保留'],
+    ['活跃记忆', st.active, '参与召回'],
+    ['已归档', st.archived, '不删除原文'],
+    ['待同步', st.pending, '同步到语义索引'],
+    ['今日新增', st.today, '原始记录 ' + fmtBytes(st.jsonl_bytes) + ' · ' + st.jsonl_files + ' 个 JSONL'],
+    ['压缩记忆', st.memories_active || 0, '历史版本 ' + (st.memories_superseded || 0) + ' · 待整理 ' + (st.unprocessed || 0) + ' · 失败任务 ' + (st.jobs_failed || 0)],
+  ];
+  $('#stats').innerHTML = cards.map(([lbl, num, sub]) => `<div class="card stat"><div class="num">${esc(num)}</div><div class="lbl">${esc(lbl)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+}
+
+function renderDaily(daily){
+  const max = Math.max(1, ...daily.map(d => d.count));
+  $('#daily').innerHTML = daily.map((d, i) => {
+    const h = d.count ? Math.max(4, Math.round(d.count / max * 100)) : 2;
+    const label = (i % 3 === 0 || i === daily.length - 1) ? d.date.slice(5) : '';
+    return `<div class="bar-col" title="${esc(d.date)}：${d.count} 条">
+      <div class="bar ${d.count ? '' : 'zero'}" style="height:${h}%"></div>
+      <div class="bar-lbl">${esc(label)}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderDist(byAgent, byRole){
+  const rows = [];
+  const colors = {claude:'#7c3aed', codex:'#0d9488', workbuddy:'#2563eb', deepseek:'#ea580c'};
+  const agents = Object.entries(byAgent || {});
+  const max = Math.max(1, ...agents.map(([, c]) => c));
+  agents.forEach(([a, c]) => rows.push(`<div class="row"><span class="who">${esc(a)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / max * 100)}%;background:${colors[a] || '#64748b'}"></div></div><span class="cnt">${c}</span></div>`));
+  if (!agents.length) rows.push('<div class="hint">暂无数据</div>');
+  const roles = Object.entries(byRole || {});
+  const roleNames = {user:'用户', assistant:'助手'};
+  if (roles.length) {
+    rows.push('<div class="hint" style="margin:12px 0 6px">按角色</div>');
+    const rmax = Math.max(1, ...roles.map(([, c]) => c));
+    roles.forEach(([r, c]) => rows.push(`<div class="row"><span class="who">${esc(roleNames[r] || r)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / rmax * 100)}%;background:#94a3b8"></div></div><span class="cnt">${c}</span></div>`));
+  }
+  $('#dist').innerHTML = rows.join('');
+}
+
+function renderList(items, title, hint){
+  $('#list-title').textContent = title;
+  if (hint) $('#list-hint').textContent = hint;
+  if (!items.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
+  $('#list').innerHTML = items.map(it => {
+    const id = it.id;
+    const source = it.source || it.agent || '';
+    const date = it.date || '';
+    const layer = it.layer ? ` · 层级 ${it.layer === 'cards' ? '摘要' : '原文'}` : '';
+    const state = it.state === 'archived' ? '<span class="badge bad">已归档</span>' : '';
+    const synced = it.synced === 0 ? '<span class="badge warn">待同步</span>' : (it.synced === 1 ? '<span class="badge ok">已同步</span>' : '');
+    return `<div class="row-item" data-id="${esc(id)}">
+      <span class="tag ${esc(it.role)}">${it.role === 'user' ? '用户' : '助手'}</span>
+      <div class="row-main">
+        <div class="row-brief">${esc(it.brief || it.content || '')}</div>
+        <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${state}</div>
+      </div>
+      <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span></div>
+    </div>`;
+  }).join('');
+}
+
+const KIND = {decision:['决定','#ede9fe','#5b21b6'], preference:['偏好','#dbeafe','#1d4ed8'], fact:['事实','#dcfce7','#166534'], task:['任务','#ffedd5','#9a3412'], note:['笔记','#f3f4f6','#374151']};
+
+function renderClusters(clusters){
+  const el = $('#clusters');
+  if (!clusters || !clusters.length) { el.innerHTML = ''; return; }
+  const pills = [`<span class="chip ${!activeCluster ? 'ok' : ''}" data-cluster="" style="cursor:pointer">全部主题</span>`];
+  clusters.forEach(c => {
+    pills.push(`<span class="chip ${activeCluster === c.name ? 'ok' : ''}" data-cluster="${esc(c.name)}" style="cursor:pointer">${esc(c.name)} (${c.count})</span>`);
+  });
+  el.innerHTML = pills.join('');
+}
+
+function renderMemories(mems){
+  const filtered = activeCluster ? (mems || []).filter(m => m.cluster === activeCluster) : (mems || []);
+  if (!filtered.length) { $('#memories').innerHTML = '<div class="empty">还没有匹配的压缩记忆，整理 worker 会在有新事件后自动提炼</div>'; return; }
+  $('#memories').innerHTML = filtered.map(m => {
+    const k = KIND[m.kind] || KIND.note;
+    const stateBadge = m.state === 'superseded' ? '<span class="badge muted">历史版本</span>' : (m.state === 'archived' ? '<span class="badge bad">已归档</span>' : '');
+    const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : '';
+    const clusterBadge = m.cluster ? `<span class="tag-chip">${esc(m.cluster)}</span>` : '';
+    const rat = m.rationale ? `<div class="hint" style="margin-top:2px">理由：${esc(m.rationale)}</div>` : '';
+    return `<div class="row-item" data-mid="${esc(m.id)}">
+      <span class="kind" style="background:${k[1]};color:${k[2]}">${k[0]}</span>
+      <div class="row-main">
+        <div class="row-brief">${esc(m.text)}</div>
+        ${rat}
+        <div class="row-meta">${scopeBadge}${clusterBadge}${(m.version || 1) > 1 ? `<span>v${m.version}</span>` : ''}${(m.tags || []).map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}<span>${esc(m.date)}</span><span>来源 ${(m.sources || []).length} 条</span>${stateBadge}</div>
+      </div>
+      <div class="row-right">
+        <span class="pin-btn" data-pin="${m.pinned ? 'unpin' : 'pin'}" data-id="${esc(m.id)}" title="置顶 / 取消置顶"><span class="pin ${m.pinned ? 'on' : ''}">${m.pinned ? '★' : '☆'}</span></span>
+        <span>${esc(m.id.slice(0, 8))}</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function togglePin(id, action){
+  try {
+    await fetch('/api/memory/' + encodeURIComponent(id) + '/' + action, {method: 'POST'});
+    toast(action === 'pin' ? '已置顶' : '已取消置顶');
+    await load();
+  } catch (e) { toast('操作失败'); }
+}
+
+async function openMemory(id){
+  try {
+    const r = await fetch('/api/memory/' + encodeURIComponent(id), {cache: 'no-store'});
+    if (!r.ok) throw new Error('not found');
+    const d = await r.json();
+    detailId = d.id; detailKind = 'memory'; detailPinned = d.pinned;
+    const k = KIND[d.kind] || KIND.note;
+    $('#m-title').textContent = (d.scope === 'global' ? '[全局] ' : '') + '压缩记忆 · ' + k[0] + ' · v' + (d.version || 1);
+    $('#m-meta').textContent = `${d.date} · ${d.cluster || '未分簇'} · ${d.state === 'active' ? '活跃' : (d.state === 'superseded' ? '已被新版本取代' : '已归档')} · 权重 ${d.weight} · 命中 ${d.hits || 0}`;
+    let txt = d.text || '';
+    if (d.rationale) txt += '\n\n当时为什么这么想（理由/权衡）：\n' + d.rationale;
+    if (d.tags && d.tags.length) txt += '\n\n标签：' + d.tags.map(t => '#' + t).join(' ');
+    if (d.history && d.history.length > 1) {
+      txt += '\n\n思想/版本演进链：\n' + d.history.map(h => `· [v${h.version} · ${h.state === 'active' ? '当前' : '历史'} · ${h.date}] ${h.content}${h.rationale ? '（理由：' + h.rationale + '）' : ''}`).join('\n');
+    } else if (d.superseded_by_memory) {
+      txt += '\n\n已被新版本取代为：' + d.superseded_by_memory.content;
+    }
+    if (d.source_events && d.source_events.length) txt += '\n\n关联原始对话轮次：\n' + d.source_events.map(s => `[${s.date} ${s.agent}/${s.role === 'user' ? '用户' : '助手'}] ${s.text}`).join('\n');
+    $('#m-body').textContent = txt;
+    $('#m-archive').style.display = d.state === 'active' ? '' : 'none';
+    $('#m-restore').style.display = d.state === 'archived' ? '' : 'none';
+    const pinBtn = $('#m-pin');
+    pinBtn.style.display = '';
+    pinBtn.textContent = d.pinned ? '取消置顶' : '置顶';
+    $('#overlay').classList.add('show');
+  } catch (e) { toast('读取失败'); }
+}
+
+function bindRows(){
+  document.querySelectorAll('#list .row-item').forEach(el => el.addEventListener('click', () => {
+    const id = el.dataset.id || '';
+    if (id.startsWith('m')) openMemory(id); else openDetail(id);
+  }));
+}
+
+async function load(){
+  try {
+    const r = await fetch('/api/overview', {cache: 'no-store'});
+    if (r.status === 401) {
+      $('#auth-box').style.display = '';
+      $('#updated').textContent = '需要本地鉴权令牌';
+      return;
+    }
+    $('#auth-box').style.display = 'none';
+    const d = await r.json();
+    current = d;
+    $('#chip-project').textContent = d.project;
+    $('#chip-project').title = d.store + ' · scope ' + d.scope;
+    const st = $('#chip-state');
+    st.textContent = d.paused ? '已暂停记录与召回' : ('运行中 · 全局记忆 ' + (d.stats.global_memories_active || 0) + ' 条');
+    st.className = 'chip ' + (d.paused ? 'warn' : 'ok');
+    $('#updated').textContent = '更新于 ' + d.now.slice(11);
+    renderServices(d.services);
+    renderStats(d.stats);
+    renderDaily(d.stats.daily);
+    renderDist(d.stats.by_agent, d.stats.by_role);
+    renderClusters(d.clusters);
+    renderMemories(d.memories);
+    if (!searching) renderList(d.recent, '最近记忆', '点击任意条目查看脱敏原文、归档或恢复');
+  } catch (e) {
+    $('#updated').textContent = '刷新失败：' + e.message;
+  }
+}
+
+async function doSearch(){
+  const q = $('#q').value.trim();
+  if (!q) return;
+  searching = true;
+  $('#btn-clear').style.display = '';
+  try {
+    const r = await fetch('/api/search?q=' + encodeURIComponent(q), {cache: 'no-store'});
+    const d = await r.json();
+    const semantic = (d.semantic_ids || []).length;
+    renderList(d.hits || [], '搜索：' + q, `摘要优先召回 ${d.hits.length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引'));
+    bindRows();
+  } catch (e) { toast('搜索失败'); }
+}
+function clearSearch(){
+  searching = false;
+  $('#q').value = '';
+  $('#btn-clear').style.display = 'none';
+  if (current) renderList(current.recent, '最近记忆', '点击任意条目查看脱敏原文、归档或恢复');
+}
+
+async function openDetail(id){
+  detailId = id; detailKind = 'event';
+  try {
+    const r = await fetch('/api/event/' + encodeURIComponent(id), {cache: 'no-store'});
+    if (!r.ok) throw new Error('not found');
+    const d = await r.json();
+    $('#m-title').textContent = (d.agent || '') + ' · ' + (d.role === 'user' ? '用户' : '助手');
+    $('#m-meta').textContent = `${d.date} · ${d.state === 'archived' ? '已归档' : '活跃'} · ${d.synced ? '已同步' : '待同步'} · 权重 ${d.weight} · ${d.id}`;
+    $('#m-body').textContent = d.text || '';
+    $('#m-archive').style.display = d.state === 'archived' ? 'none' : '';
+    $('#m-restore').style.display = d.state === 'archived' ? '' : 'none';
+    $('#m-pin').style.display = 'none';
+    $('#overlay').classList.add('show');
+  } catch (e) { toast('读取失败'); }
+}
+function closeDetail(){ $('#overlay').classList.remove('show'); detailId = null; detailKind = 'event'; }
+
+async function setState(action){
+  if (!detailId) return;
+  try {
+    const base = detailKind === 'memory' ? '/api/memory/' : '/api/event/';
+    const r = await fetch(base + encodeURIComponent(detailId) + '/' + action, {method: 'POST'});
+    if (!r.ok) throw new Error('bad');
+    toast(action === 'forget' ? '已归档（原文仍保留）' : '已恢复');
+    closeDetail();
+    await load();
+    if (searching) doSearch();
+  } catch (e) { toast('操作失败'); }
+}
+
+$('#btn-auth').addEventListener('click', async () => {
+  const tok = $('#tok-in').value.trim();
+  if (!tok) return;
+  const r = await fetch('/api/auth', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:tok})});
+  if (r.ok) { $('#tok-in').value = ''; toast('已解锁'); load(); } else { toast('令牌无效'); }
+});
+$('#btn-rem').addEventListener('click', async () => {
+  const text = $('#rem-in').value.trim();
+  if (!text) return;
+  const r = await fetch('/api/remember', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text, scope:$('#rem-scope').value})});
+  if (r.ok) { $('#rem-in').value = ''; toast('已记入，worker 将自动整理'); setTimeout(load, 800); } else { toast('写入失败'); }
+});
+$('#rem-in').addEventListener('keydown', e => { if (e.key === 'Enter') $('#btn-rem').click(); });
+
+$('#btn-search').addEventListener('click', doSearch);
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+$('#btn-clear').addEventListener('click', clearSearch);
+$('#m-close').addEventListener('click', closeDetail);
+$('#overlay').addEventListener('click', e => { if (e.target === $('#overlay')) closeDetail(); });
+$('#m-archive').addEventListener('click', () => setState('forget'));
+$('#m-restore').addEventListener('click', () => setState('restore'));
+$('#m-pin').addEventListener('click', () => { if (detailKind === 'memory' && detailId) { const id = detailId; closeDetail(); togglePin(id, detailPinned ? 'unpin' : 'pin'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+
+document.addEventListener('click', e => {
+  const clus = e.target.closest('[data-cluster]');
+  if (clus) { activeCluster = clus.dataset.cluster || ''; if (current) { renderClusters(current.clusters); renderMemories(current.memories); } return; }
+  const pinBtn = e.target.closest('.pin-btn');
+  if (pinBtn) { e.stopPropagation(); togglePin(pinBtn.dataset.id, pinBtn.dataset.pin); return; }
+  const memRow = e.target.closest('[data-mid]');
+  if (memRow) { openMemory(memRow.dataset.mid); return; }
+  const row = e.target.closest('.row-item');
+  if (row) { const id = row.dataset.id || ''; if (id.startsWith('m')) openMemory(id); else openDetail(id); }
+});
+
+load();
+setInterval(() => { if ($('#auto').checked) load(); }, 5000);
+</script>
+</body>
+</html>

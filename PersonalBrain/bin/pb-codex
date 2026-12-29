@@ -1,0 +1,21 @@
+#!/bin/bash
+# Launch Codex CLI in any workspace with PersonalBrain hooks + MCP + native Ollama (portable across Macs).
+set -eu
+PB="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -d "$HOME/.workbuddy-ai/binaries/node/versions" ]; then
+  WB_NODE="$(ls -1d "$HOME/.workbuddy-ai/binaries/node/versions/"*/bin 2>/dev/null | tail -n 1 || true)"
+  [ -n "$WB_NODE" ] && export PATH="$WB_NODE:$PATH"
+fi
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+CODEX_BIN="$PB/node_modules/.bin/codex"
+[ -x "$CODEX_BIN" ] || CODEX_BIN="$(command -v codex)"
+PY="$PB/.arm64/bin/python"
+SRV="$PB/mcp_server.py"
+exec "$CODEX_BIN" \
+  --oss --local-provider ollama \
+  -m "${PB_CODEX_MODEL:-qwen2.5:3b}" \
+  -c 'features.hooks=true' \
+  -c "mcp_servers.personalbrain.command=\"$PY\"" \
+  -c "mcp_servers.personalbrain.args=[\"-E\",\"-s\",\"$SRV\"]" \
+  -c 'mcp_servers.personalbrain.env={PB_AGENT="codex"}' \
+  "$@"

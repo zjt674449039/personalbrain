@@ -1,0 +1,6 @@
+.DS_Store
+.claude/
+.codex/
+.workbuddy-ai/
+*.zip
+*.tar.gz

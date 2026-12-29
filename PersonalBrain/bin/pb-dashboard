@@ -1,0 +1,4 @@
+#!/bin/bash
+set -eu
+TOK="$(cat "$HOME/Library/Application Support/PersonalBrain/v01/dashboard.token")"
+open "http://127.0.0.1:8765/?token=$TOK"

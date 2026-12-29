@@ -1,0 +1,11 @@
+#!/bin/bash
+# Launch DeepSeek Harness CLI (headless one-shot or interactive tui) with PersonalBrain MCP + Skill attached.
+set -eu
+PB="$(cd "$(dirname "$0")/.." && pwd)"
+DSH="/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+PATCH="$PB/runtime/dsh-headless-pb.yml"
+if [ $# -eq 0 ]; then
+  exec "$DSH" --profile tui --patch "$PATCH"
+else
+  exec "$DSH" --profile headless --patch "$PATCH" "$@"
+fi
