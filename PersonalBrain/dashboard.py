@@ -2,7 +2,7 @@
 import contextlib, datetime, json, os, re, secrets, socket, sqlite3, subprocess, time, urllib.request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 import brain
 
 BASE = Path(__file__).resolve().parent
@@ -172,6 +172,21 @@ def _scope_holding(ident):
     return None
 
 
+def _scope_file_list(name, labels):
+    out = []
+    d = brain.HOME / name
+    if not d.exists():
+        return out
+    for f in sorted(d.glob('*.jsonl')):
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        out.append({'scope': name, 'label': _scope_label(name, labels), 'name': f.name,
+                    'size': st.st_size, 'mtime': datetime.datetime.fromtimestamp(st.st_mtime).strftime('%m-%d %H:%M')})
+    return out
+
+
 def _scope_choice(req):
     """No explicit scope chosen -> open on the all-projects console view."""
     return _selected_scope(req) or ALL_SCOPE
@@ -253,12 +268,14 @@ def _overview_all():
              '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
              'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
     recent, memories, cluster_counts, counts, mcounts, scope_rows = [], [], {}, {}, {}, {}
+    all_files = []
     today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     for name in names:
         sdir = brain.HOME / name
         if not (sdir / 'events.db').exists():
             continue
         is_global = name == 'global'
+        all_files.extend(_scope_file_list(name, labels))
         for f in sdir.glob('*.jsonl'):
             try:
                 stats['jsonl_bytes'] += f.stat().st_size
@@ -353,7 +370,7 @@ def _overview_all():
     return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': '全部项目（所有作用域）',
             'scope': ALL_SCOPE, 'store': str(brain.HOME), 'scopes': names, 'labels': labels, 'paused': False,
             'services': services, 'openviking': ov_health(), 'stats': stats, 'clusters': clusters,
-            'recent': recent[:80], 'memories': memories[:80]}
+            'recent': recent[:80], 'memories': memories[:80], 'files': all_files}
 
 
 def overview(req=None):
@@ -475,9 +492,10 @@ def overview(req=None):
             pass
 
     clusters = [{'name': k, 'count': v} for k, v in sorted(cluster_counts.items(), key=lambda x: x[1], reverse=True)]
+    files = _scope_file_list(sc, labels) + _scope_file_list('global', labels)
     return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': str(proj),
             'scope': sc, 'store': str(sdir), 'scopes': brain.all_scopes(), 'labels': labels, 'paused': paused, 'services': services,
-            'openviking': ov_health(), 'stats': stats, 'clusters': clusters, 'recent': recent, 'memories': memories[:50]}
+            'openviking': ov_health(), 'stats': stats, 'clusters': clusters, 'recent': recent, 'memories': memories[:50], 'files': files}
 
 
 @app.get('/', response_class=HTMLResponse)
@@ -723,3 +741,56 @@ async def api_memories_batch(req: Request):
                 brain.oplog(sc, 'memory_archive', 'memory', mid, {'value': 1 if action == 'forget' else 0})
             changed += n
     return JSONResponse({'changed': changed, 'action': action})
+
+
+@app.get('/raw/event/{eid}')
+def raw_event(req: Request, eid: str):
+    """Show the raw JSONL line that holds this event (with file path and line number)."""
+    check_auth(req)
+    if not re.fullmatch(r'[0-9a-f]{24}', eid or ''):
+        raise HTTPException(400, 'bad event id')
+    sc = _scope_holding(eid)
+    if not sc:
+        raise HTTPException(404, 'not found')
+    d = brain.HOME / sc
+    for f in sorted(d.glob('*.jsonl')):
+        try:
+            lines = f.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            continue
+        for i, line in enumerate(lines, 1):
+            if eid not in line:
+                continue
+            try:
+                if json.loads(line).get('id') != eid:
+                    continue
+            except Exception:
+                continue
+            head = '# file: %s\n# line: %d / %d\n# scope: %s\n\n' % (f, i, len(lines), sc)
+            return PlainTextResponse(head + line + '\n', media_type='text/plain; charset=utf-8')
+    with contextlib.closing(brain.connect_named(sc)) as db:
+        r = db.execute('SELECT * FROM events WHERE id=?', (eid,)).fetchone()
+    if not r:
+        raise HTTPException(404, 'not found')
+    return PlainTextResponse('# JSONL line not found (maybe archived); events.db record:\n' + json.dumps(dict(r), ensure_ascii=False, indent=1) + '\n',
+                             media_type='text/plain; charset=utf-8')
+
+
+@app.get('/raw/file/{scope}/{name}')
+def raw_file(req: Request, scope: str, name: str):
+    """Serve a raw JSONL archive file (inline text, auth via cookie/token)."""
+    check_auth(req)
+    if scope not in brain.all_scopes():
+        raise HTTPException(404, 'unknown scope')
+    if not re.fullmatch(r'[0-9A-Za-z_.\-]+\.jsonl', name or ''):
+        raise HTTPException(404, 'bad file name')
+    d = (brain.HOME / scope).resolve()
+    p = (d / name).resolve()
+    if p.parent != d or not p.exists():
+        raise HTTPException(404, 'not found')
+    try:
+        text = p.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        raise HTTPException(404, 'unreadable')
+    body = '# file: %s\n# lines: %d\n\n%s' % (p, text.count('\n'), text)
+    return PlainTextResponse(body, media_type='text/plain; charset=utf-8')

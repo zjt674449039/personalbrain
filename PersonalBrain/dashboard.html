@@ -97,6 +97,15 @@
   .src{font-weight:600}
   .src.claude{color:#7c3aed}.src.codex{color:#0d9488}.src.workbuddy{color:#2563eb}.src.deepseek{color:#ea580c}
   .src.brain{color:#2563eb}.src.intl{color:#0284c7}
+  .raw-link{color:#6366f1;text-decoration:none;font-size:11px;padding:0 4px;border-radius:4px}
+  .raw-link:hover{background:#eef2ff}
+  .file-scope{margin-bottom:10px}
+  .file-scope .fs-name{font-size:12px;font-weight:600;margin-bottom:3px;color:#374151}
+  .file-line{display:flex;gap:10px;font-size:12px;padding:2px 0;border-top:1px solid #f3f4f6}
+  .file-line a{color:#4f46e5;text-decoration:none}
+  .file-line a:hover{text-decoration:underline}
+  .file-line .fsize{color:var(--muted);margin-left:auto}
+  .file-line .ftime{color:var(--muted);width:78px;text-align:right}
   .empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
   .overlay{position:fixed;inset:0;background:rgba(17,24,39,.42);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
   .overlay.show{display:flex}
@@ -199,6 +208,14 @@
     </div>
     <div id="list"></div>
   </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="list-head">
+      <h2>原始记忆文件（JSONL）</h2>
+      <span class="hint" id="files-hint">根目录 ~/Library/Application Support/PersonalBrain/v01/ · 点击文件名在新标签页查看原文</span>
+    </div>
+    <div id="files"></div>
+  </div>
 </div>
 
 <div class="overlay" id="overlay">
@@ -206,6 +223,7 @@
     <div class="modal-head">
       <span class="t" id="m-title">记忆详情</span>
       <span class="hint" id="m-meta"></span>
+      <span class="hint" id="m-raw"></span>
     </div>
     <div class="modal-body" id="m-body"></div>
     <div class="modal-foot">
@@ -353,7 +371,7 @@ function renderList(items, title, hint){
         <div class="row-brief">${esc(it.brief || it.content || '')}</div>
         <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${scopeTag}${state}</div>
       </div>
-      <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span></div>
+      <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span>${String(id).startsWith('m') ? '' : `<a class="raw-link" href="/raw/event/${esc(id)}" target="_blank" rel="noopener" title="在新标签页查看原始 JSONL 行">原始↗</a>`}</div>
     </div>`;
   }).join('');
 }
@@ -474,6 +492,8 @@ async function openMemory(id){
     }
     if (d.source_events && d.source_events.length) txt += '\n\n关联原始对话轮次：\n' + d.source_events.map(s => `[${s.date} ${s.agent}/${s.role === 'user' ? '用户' : '助手'}] ${s.text}`).join('\n');
     $('#m-body').textContent = txt;
+    const firstSrc = (d.sources && d.sources[0]) || '';
+    $('#m-raw').innerHTML = firstSrc ? `<a class="raw-link" href="/raw/event/${encodeURIComponent(firstSrc)}" target="_blank" rel="noopener">查看来源原始 JSONL 行 ↗</a>` : '';
     $('#m-archive').style.display = d.state === 'active' ? '' : 'none';
     $('#m-restore').style.display = d.state === 'archived' ? '' : 'none';
     const pinBtn = $('#m-pin');
@@ -497,6 +517,20 @@ function populateAgentFilter(byAgent){
   sel.innerHTML = '<option value="">全部来源</option>' + keys.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
   sel.value = keys.includes(cur) ? cur : '';
   fAgent = sel.value;
+}
+
+function fmtSize(n){if(!n) return '0 B';const u=['B','KB','MB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(n<10&&i>0?1:0)+' '+u[i];}
+
+function renderFiles(files){
+  const el = $('#files');
+  if (!files || !files.length) { el.innerHTML = '<div class="empty">暂无原始 JSONL 文件</div>'; return; }
+  const groups = {};
+  files.forEach(f => { (groups[f.scope] = groups[f.scope] || {label: f.label, items: []}).items.push(f); });
+  el.innerHTML = Object.entries(groups).map(([scope, g]) => {
+    const rows = g.items.slice().sort((a, b) => (a.name < b.name ? 1 : -1)).map(f =>
+      `<div class="file-line"><a href="/raw/file/${encodeURIComponent(f.scope)}/${encodeURIComponent(f.name)}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="fsize">${fmtSize(f.size)}</span><span class="ftime">${esc(f.mtime)}</span></div>`).join('');
+    return `<div class="file-scope"><div class="fs-name">${esc(g.label)} <span class="hint">· ${g.items.length} 个文件</span></div>${rows}</div>`;
+  }).join('');
 }
 
 async function load(){
@@ -533,6 +567,7 @@ async function load(){
     populateAgentFilter(d.stats.by_agent);
     renderClusters(d.clusters);
     renderMemories(d.memories);
+    renderFiles(d.files);
     if (!searching) renderList(d.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
   } catch (e) {
     $('#updated').textContent = '刷新失败：' + e.message;
@@ -567,13 +602,14 @@ async function openDetail(id){
     $('#m-title').textContent = (d.agent || '') + ' · ' + (d.role === 'user' ? '用户' : '助手');
     $('#m-meta').textContent = `${d.date} · ${d.state === 'archived' ? '已归档' : '活跃'} · ${d.synced ? '已同步' : '待同步'} · 权重 ${d.weight} · ${d.id}`;
     $('#m-body').textContent = d.text || '';
+    $('#m-raw').innerHTML = `<a class="raw-link" href="/raw/event/${encodeURIComponent(d.id)}" target="_blank" rel="noopener">查看原始 JSONL 行 ↗</a>`;
     $('#m-archive').style.display = d.state === 'archived' ? 'none' : '';
     $('#m-restore').style.display = d.state === 'archived' ? '' : 'none';
     $('#m-pin').style.display = 'none';
     $('#overlay').classList.add('show');
   } catch (e) { toast('读取失败'); }
 }
-function closeDetail(){ $('#overlay').classList.remove('show'); detailId = null; detailKind = 'event'; }
+function closeDetail(){ $('#overlay').classList.remove('show'); detailId = null; detailKind = 'event'; $('#m-raw').innerHTML = ''; }
 
 async function setState(action){
   if (!detailId) return;
@@ -637,6 +673,7 @@ document.addEventListener('change', e => {
 });
 
 document.addEventListener('click', e => {
+  if (e.target.closest('.raw-link')) return;
   if (e.target.closest('.msel')) { e.stopPropagation(); return; }
   const ec = e.target.closest('[data-editcluster]');
   if (ec) { e.stopPropagation(); editCluster(ec.dataset.editcluster, ec.dataset.cur || ''); return; }
