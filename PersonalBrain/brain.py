@@ -25,6 +25,30 @@ def resolve_project(cwd=None):
 def scope_of(project):
     return hashlib.sha256(str(project).encode()).hexdigest()[:16]
 
+def register_scope_label(scope, project=None):
+    """Record scope -> project path so the dashboard can show readable names across scopes."""
+    if not scope or scope == 'global':
+        return
+    try:
+        project = str(project or resolve_project())
+        f = HOME / 'labels.json'
+        data = {}
+        if f.exists():
+            try: data = json.loads(f.read_text(encoding='utf-8'))
+            except Exception: data = {}
+        old = data.get(scope) or {}
+        if old.get('project') == project and old.get('label'):
+            return
+        label = old.get('label') or '/'.join(Path(project).parts[-2:])
+        data[scope] = {'project': project, 'label': label}
+        HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = f.with_suffix('.tmp')
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, f)
+    except Exception:
+        pass
+
 PROJECT = resolve_project()
 SCOPE = scope_of(PROJECT)
 DATA = HOME / SCOPE
@@ -85,7 +109,10 @@ def connect_named(name):
 def scope_name(scope='project', project=None):
     if scope == 'global': return 'global'
     if scope and scope != 'project' and re.fullmatch(r'[0-9a-f]{16}', str(scope)): return str(scope)
-    return scope_of(resolve_project(project))
+    proj = resolve_project(project)
+    sc = scope_of(proj)
+    register_scope_label(sc, proj)
+    return sc
 
 def connect(scope='project', project=None):
     return connect_named(scope_name(scope, project))

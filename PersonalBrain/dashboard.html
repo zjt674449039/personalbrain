@@ -25,7 +25,7 @@
   .toolbar label{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}
   .grid{display:grid;gap:14px}
   .services{grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:14px}
-  .stats{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:14px}
+  .stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
   .charts{grid-template-columns:1.5fr 1fr;margin-bottom:14px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
   .card h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 10px;letter-spacing:.3px}
@@ -42,26 +42,35 @@
   .badge.bad{background:var(--red-bg);color:#991b1b}
   .badge.warn{background:var(--amber-bg);color:#92400e}
   .badge.muted{background:#f3f4f6;color:var(--muted)}
-  .stat .num{font-size:26px;font-weight:700;line-height:1.15}
+  .stat .num{font-size:24px;font-weight:700;line-height:1.15}
   .stat .lbl{font-size:12px;color:var(--muted);margin-top:2px}
   .stat .sub{font-size:11px;color:var(--muted);margin-top:4px}
   .bars{display:flex;align-items:flex-end;gap:5px;height:120px;padding-top:6px}
   .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
-  .bar{width:100%;max-width:22px;background:linear-gradient(180deg,#818cf8,#4f46e5);border-radius:4px 4px 2px 2px;min-height:2px;transition:height .3s}
+  .bar-pair{display:flex;align-items:flex-end;gap:2px;height:100%;width:100%;justify-content:center}
+  .bar{width:100%;max-width:11px;background:linear-gradient(180deg,#818cf8,#4f46e5);border-radius:4px 4px 2px 2px;min-height:2px;transition:height .3s}
+  .bar.mem{background:linear-gradient(180deg,#34d399,#059669)}
   .bar.zero{background:#e5e7eb}
   .bar-lbl{font-size:10px;color:var(--muted);white-space:nowrap}
+  .lg{display:inline-block;width:8px;height:8px;border-radius:2px;margin:0 3px 0 8px}
+  .lg.ev{background:#4f46e5}.lg.mem{background:#059669}
   .dist{margin-bottom:10px}
   .dist .row{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px}
-  .dist .who{width:86px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dist .who{width:110px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dist .track{flex:1;height:8px;background:#f1f2f4;border-radius:99px;overflow:hidden}
   .dist .fill{height:100%;border-radius:99px;background:var(--accent)}
-  .dist .cnt{width:28px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .dist .cnt{width:44px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
   .search{display:flex;gap:8px;margin-bottom:12px}
   .search input{flex:1;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;outline:none;background:#fff}
   .search input:focus{border-color:#a5b4fc;box-shadow:0 0 0 3px rgba(99,102,241,.15)}
   .search button{padding:9px 16px;border:none;border-radius:10px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
   .search button.ghost{background:#fff;color:var(--muted);border:1px solid var(--line)}
-  .list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px;font-size:12px;color:var(--muted)}
+  .filters select{padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;color:var(--text)}
+  .filters label{display:flex;align-items:center;gap:4px;cursor:pointer;user-select:none}
+  .filters .btn{padding:4px 10px;font-size:12px;border-radius:8px}
+  .filters .btn:disabled{opacity:.45;cursor:not-allowed}
+  .list-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;flex-wrap:wrap}
   .list-head h2{margin:0}
   .hint{font-size:11.5px;color:var(--muted)}
   .row-item{display:flex;gap:10px;padding:10px 8px;border-top:1px solid #f0f1f3;cursor:pointer;align-items:flex-start;border-radius:8px}
@@ -72,6 +81,8 @@
   .tag.assistant{background:#ecfeff;color:#155e75}
   .kind{flex:none;font-size:11px;padding:2px 8px;border-radius:6px;font-weight:600;margin-top:1px;min-width:38px;text-align:center}
   .tag-chip{background:#f3f4f6;color:#4b5563;border-radius:999px;padding:0 7px}
+  .edit-cluster{color:#9ca3af;cursor:pointer;padding:0 2px;font-size:11px;border-radius:4px}
+  .edit-cluster:hover{color:var(--accent);background:#eef2ff}
   .pin{font-size:15px;color:#d1d5db;line-height:1}
   .pin.on{color:#f59e0b}
   .pin-btn{cursor:pointer;padding:2px 4px;border-radius:6px}
@@ -80,10 +91,12 @@
   .src-head{font-size:11.5px;color:var(--muted);margin-bottom:4px}
   .row-main{flex:1;min-width:0}
   .row-brief{font-size:13px;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .row-meta{font-size:11.5px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:8px}
+  .row-meta{font-size:11.5px;color:var(--muted);margin-top:3px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .row-right{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .msel{flex:none;margin-top:4px;cursor:pointer}
   .src{font-weight:600}
   .src.claude{color:#7c3aed}.src.codex{color:#0d9488}.src.workbuddy{color:#2563eb}.src.deepseek{color:#ea580c}
+  .src.brain{color:#2563eb}.src.intl{color:#0284c7}
   .empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
   .overlay{position:fixed;inset:0;background:rgba(17,24,39,.42);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
   .overlay.show{display:flex}
@@ -97,7 +110,7 @@
   .btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
   .toast.show{opacity:1}
-  @media (max-width:1000px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
+  @media (max-width:1000px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
   @media (max-width:620px){.services{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
@@ -105,8 +118,9 @@
 <div class="wrap">
   <header>
     <h1>PersonalBrain 运行看板</h1>
-    <span class="chip" id="chip-project">项目 —</span>
+    <select class="chip" id="chip-project" title="切换项目库" style="cursor:pointer;max-width:460px;font-size:12px"></select>
     <span class="chip" id="chip-state">状态 —</span>
+    <span class="chip" id="chip-ov">语义索引 —</span>
     <span class="spacer"></span>
     <div class="toolbar">
       <span id="updated">尚未刷新</span>
@@ -129,26 +143,35 @@
 
   <div class="grid charts">
     <div class="card">
-      <h2>近 14 天新增记忆</h2>
+      <h2>近 14 天新增<span class="lg ev"></span>事件<span class="lg mem"></span>记忆卡</h2>
       <div class="bars" id="daily"></div>
     </div>
     <div class="card">
-      <h2>来源与角色分布</h2>
+      <h2>来源 · 角色 · 作用域</h2>
       <div class="dist" id="dist"></div>
     </div>
   </div>
 
   <div class="card" style="margin-bottom:14px">
-    <div class="list-head" style="flex-wrap:wrap;gap:8px">
+    <div class="list-head">
       <h2>压缩记忆与主题聚类</h2>
       <span class="hint" id="mem-hint">优先召回压缩记忆 · 保留“当时为什么这么想”与演变链 · 点击查看溯源</span>
     </div>
-    <div id="clusters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+    <div id="clusters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+    <div class="filters">
+      <label><input type="checkbox" id="f-new"> 今日新卡（收件箱）</label>
+      <label><input type="checkbox" id="f-never"> 只看从未召回</label>
+      <span class="spacer"></span>
+      <span class="hint" id="sel-count">已选 0 张</span>
+      <button class="btn danger" id="btn-batch-archive" disabled>归档选中</button>
+      <button class="btn" id="btn-batch-clear" disabled>清空选择</button>
+      <button class="btn danger" id="btn-cluster-archive" style="display:none">归档本簇</button>
+    </div>
     <div class="search" style="margin-bottom:10px">
       <input id="rem-in" placeholder="快速记一条（决定 / 偏好 / 待办，后台自动提炼归类）" autocomplete="off">
       <select id="rem-scope" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px">
+        <option value="global">全局记忆</option>
         <option value="project">当前项目</option>
-        <option value="global">全局偏好</option>
       </select>
       <button id="btn-rem">记入</button>
     </div>
@@ -161,8 +184,17 @@
       <button id="btn-search">搜索</button>
       <button id="btn-clear" class="ghost" style="display:none">清除</button>
     </div>
+    <div class="filters">
+      <select id="f-agent"><option value="">全部来源</option></select>
+      <select id="f-role">
+        <option value="">全部角色</option>
+        <option value="user">用户</option>
+        <option value="assistant">助手</option>
+      </select>
+      <span class="hint" id="list-count"></span>
+    </div>
     <div class="list-head">
-      <h2 id="list-title">最近记忆</h2>
+      <h2 id="list-title">最近事件</h2>
       <span class="hint" id="list-hint">点击任意条目查看脱敏原文、归档或恢复</span>
     </div>
     <div id="list"></div>
@@ -188,15 +220,19 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let current = null, searching = false, detailId = null, detailKind = 'event', detailPinned = false, activeCluster = '';
+let current = null, searching = false, detailId = null, detailKind = 'event', detailPinned = false;
+let activeCluster = '', onlyNew = false, onlyNever = false, selected = new Set();
+let fAgent = '', fRole = '', lastList = null;
 if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
 
 function esc(s){return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fmtBytes(n){if(!n) return '0 B';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(n<10&&i>0?1:0)+' '+u[i];}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800);}
 function srcClass(a){return ['claude','codex','workbuddy','deepseek'].includes(a)?a:'';}
+function fmtClock(ts){if(!ts) return '';const d=new Date(ts*1000);const p=n=>String(n).padStart(2,'0');return p(d.getHours())+':'+p(d.getMinutes());}
+function fmtAgo(ts){if(!ts) return '';const s=Math.max(0, Math.round(Date.now()/1000 - ts));if(s<60) return s+' 秒';if(s<3600) return Math.round(s/60)+' 分钟';return Math.round(s/3600)+' 小时';}
 
-function renderServices(svcs){
+function renderServices(svcs, st){
   $('#services').innerHTML = svcs.map(s => {
     let dot='ok', badge='运行中', cls='ok';
     if (s.name === 'sync') {
@@ -212,7 +248,13 @@ function renderServices(svcs){
     if (s.pid) lines.push('pid ' + s.pid);
     if (s.model) lines.push('模型 ' + s.model);
     if (s.name === 'sync') lines.push('已运行 ' + (s.runs || 0) + ' 次 · 每 60s');
-    if (s.name === 'worker') lines.push('自动整理 · 每 10s 轮询');
+    if (s.name === 'worker') {
+      lines.push('自动整理 · 每 10s 轮询');
+      if (st) {
+        if (st.jobs_running_since) lines.push('当前批次已运行 ' + fmtAgo(st.jobs_running_since));
+        if (st.jobs_last_done_at) lines.push('最近完成 ' + fmtClock(st.jobs_last_done_at));
+      }
+    }
     if (s.loaded && s.loaded.length) lines.push('驻留 ' + s.loaded.map(m => m.name + ' (' + fmtBytes(m.size) + ')').join('、'));
     return `<div class="card svc">
       <div class="top"><span class="dot ${dot}"></span><span class="name">${esc(s.title)}</span></div>
@@ -224,62 +266,92 @@ function renderServices(svcs){
 }
 
 function renderStats(st){
+  const ov = (current && current.openviking) || {};
+  const llmTot = (st.jobs_llm_ok || 0) + (st.jobs_rule_fallback || 0);
+  const llmPct = llmTot ? Math.round((st.jobs_llm_ok || 0) / llmTot * 100) : null;
+  const eta = st.jobs_eta_min != null ? (' · 预计 ' + st.jobs_eta_min + ' 分钟') : '';
+  const rate = st.jobs_rate_per_min ? (st.jobs_rate_per_min + ' 条/分') : '无吞吐数据';
   const cards = [
-    ['总事件', st.total, '原始对话永久保留'],
-    ['活跃记忆', st.active, '参与召回'],
-    ['已归档', st.archived, '不删除原文'],
-    ['待同步', st.pending, '同步到语义索引'],
-    ['今日新增', st.today, '原始记录 ' + fmtBytes(st.jsonl_bytes) + ' · ' + st.jsonl_files + ' 个 JSONL'],
-    ['压缩记忆', st.memories_active || 0, '历史版本 ' + (st.memories_superseded || 0) + ' · 待整理 ' + (st.unprocessed || 0) + ' · 失败任务 ' + (st.jobs_failed || 0)],
+    ['总事件', st.total, `活跃 ${st.active} · 归档 ${st.archived} · JSONL ${fmtBytes(st.jsonl_bytes)} / ${st.jsonl_files} 个`],
+    ['活跃记忆', st.memories_active, `今日新卡 ${st.memories_today || 0} · 历史版本 ${st.memories_superseded || 0}`],
+    ['整理队列', st.unprocessed, `${rate}${eta} · 运行中任务 ${st.jobs_running || 0}`],
+    ['小模型提炼', llmPct == null ? '—' : llmPct + '%', `LLM 成功 ${st.jobs_llm_ok || 0} 批 · 规则回退 ${st.jobs_rule_fallback || 0} 批 · 最近批耗 ${st.jobs_recent_elapsed || 0}s`],
+    ['语义索引', ov.ok ? '正常' : '降级', `OpenViking ${ov.version || '—'} · 待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`],
+    ['从未召回', st.memories_never_hit || 0, `无来源卡 ${st.memories_orphan || 0} · 平均权重 ${st.memories_avg_weight == null ? '—' : st.memories_avg_weight}`],
+    ['未分簇占比', (st.memories_uncat_pct == null ? '—' : st.memories_uncat_pct + '%'), `常规/未分簇 ${st.memories_uncat || 0} / 活跃 ${st.memories_active || 0}`],
+    ['今日新增事件', st.today, `待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`],
   ];
   $('#stats').innerHTML = cards.map(([lbl, num, sub]) => `<div class="card stat"><div class="num">${esc(num)}</div><div class="lbl">${esc(lbl)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
 }
 
-function renderDaily(daily){
-  const max = Math.max(1, ...daily.map(d => d.count));
+function renderDaily(daily, dm){
+  const mem = dm || [];
+  const max = Math.max(1, ...daily.map(d => d.count), ...mem.map(d => d.count));
   $('#daily').innerHTML = daily.map((d, i) => {
-    const h = d.count ? Math.max(4, Math.round(d.count / max * 100)) : 2;
+    const m = mem[i] || {count: 0};
+    const h1 = d.count ? Math.max(4, Math.round(d.count / max * 100)) : 2;
+    const h2 = m.count ? Math.max(4, Math.round(m.count / max * 100)) : 2;
     const label = (i % 3 === 0 || i === daily.length - 1) ? d.date.slice(5) : '';
-    return `<div class="bar-col" title="${esc(d.date)}：${d.count} 条">
-      <div class="bar ${d.count ? '' : 'zero'}" style="height:${h}%"></div>
+    return `<div class="bar-col" title="${esc(d.date)}：事件 ${d.count} · 记忆卡 ${m.count}">
+      <div class="bar-pair">
+        <div class="bar ${d.count ? '' : 'zero'}" style="height:${h1}%"></div>
+        <div class="bar mem ${m.count ? '' : 'zero'}" style="height:${h2}%"></div>
+      </div>
       <div class="bar-lbl">${esc(label)}</div>
     </div>`;
   }).join('');
 }
 
-function renderDist(byAgent, byRole){
+function renderDist(byAgent, byRole, byScope){
   const rows = [];
-  const colors = {claude:'#7c3aed', codex:'#0d9488', workbuddy:'#2563eb', deepseek:'#ea580c'};
+  const colors = {claude:'#7c3aed', codex:'#0d9488', workbuddy:'#2563eb', 'workbuddy-intl':'#0284c7', deepseek:'#ea580c', dashboard:'#db2777'};
   const agents = Object.entries(byAgent || {});
   const max = Math.max(1, ...agents.map(([, c]) => c));
   agents.forEach(([a, c]) => rows.push(`<div class="row"><span class="who">${esc(a)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / max * 100)}%;background:${colors[a] || '#64748b'}"></div></div><span class="cnt">${c}</span></div>`));
   if (!agents.length) rows.push('<div class="hint">暂无数据</div>');
   const roles = Object.entries(byRole || {});
-  const roleNames = {user:'用户', assistant:'助手'};
+  const roleNames = {user:'用户', assistant:'助手', tool:'工具'};
   if (roles.length) {
     rows.push('<div class="hint" style="margin:12px 0 6px">按角色</div>');
     const rmax = Math.max(1, ...roles.map(([, c]) => c));
     roles.forEach(([r, c]) => rows.push(`<div class="row"><span class="who">${esc(roleNames[r] || r)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / rmax * 100)}%;background:#94a3b8"></div></div><span class="cnt">${c}</span></div>`));
   }
+  const scopes = Array.isArray(byScope) ? byScope.filter(s => s.events || s.memories) : [];
+  if (scopes.length) {
+    rows.push('<div class="hint" style="margin:12px 0 6px">按作用域（事件 / 活跃记忆卡）</div>');
+    const smax = Math.max(1, ...scopes.map(s => s.events));
+    scopes.slice(0, 8).forEach(s => rows.push(`<div class="row" title="${esc(s.name)}"><span class="who">${esc(s.name)}</span><div class="track"><div class="fill" style="width:${Math.max(4, s.events / smax * 100)}%;background:#6366f1"></div></div><span class="cnt">${s.events}/${s.memories}</span></div>`));
+  }
   $('#dist').innerHTML = rows.join('');
+}
+
+function eventFilter(it){
+  if (String(it.id || '').startsWith('m')) return true;
+  if (fAgent && (it.source || it.agent || '') !== fAgent) return false;
+  if (fRole && it.role !== fRole) return false;
+  return true;
 }
 
 function renderList(items, title, hint){
   $('#list-title').textContent = title;
   if (hint) $('#list-hint').textContent = hint;
-  if (!items.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
-  $('#list').innerHTML = items.map(it => {
+  lastList = {items, title, hint};
+  const shown = (items || []).filter(eventFilter);
+  $('#list-count').textContent = `显示 ${shown.length} / ${(items || []).length} 条`;
+  if (!shown.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
+  $('#list').innerHTML = shown.map(it => {
     const id = it.id;
     const source = it.source || it.agent || '';
     const date = it.date || '';
     const layer = it.layer ? ` · 层级 ${it.layer === 'cards' ? '摘要' : '原文'}` : '';
     const state = it.state === 'archived' ? '<span class="badge bad">已归档</span>' : '';
     const synced = it.synced === 0 ? '<span class="badge warn">待同步</span>' : (it.synced === 1 ? '<span class="badge ok">已同步</span>' : '');
+    const scopeTag = it.scope_label ? `<span class="tag-chip">${esc(it.scope_label)}</span>` : '';
     return `<div class="row-item" data-id="${esc(id)}">
       <span class="tag ${esc(it.role)}">${it.role === 'user' ? '用户' : '助手'}</span>
       <div class="row-main">
         <div class="row-brief">${esc(it.brief || it.content || '')}</div>
-        <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${state}</div>
+        <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${scopeTag}${state}</div>
       </div>
       <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span></div>
     </div>`;
@@ -298,21 +370,48 @@ function renderClusters(clusters){
   el.innerHTML = pills.join('');
 }
 
+function memPass(m){
+  if (activeCluster && (m.cluster || '') !== activeCluster) return false;
+  if (onlyNew && !m.new_today) return false;
+  if (onlyNever && (m.hits || 0) > 0) return false;
+  return true;
+}
+
+function updateSelBar(){
+  $('#sel-count').textContent = `已选 ${selected.size} 张`;
+  $('#btn-batch-archive').disabled = selected.size === 0;
+  $('#btn-batch-clear').disabled = selected.size === 0;
+  $('#btn-cluster-archive').style.display = activeCluster ? '' : 'none';
+  if (activeCluster) {
+    const n = (current && current.memories || []).filter(m => (m.cluster || '') === activeCluster && m.state === 'active').length;
+    $('#btn-cluster-archive').textContent = `归档本簇${activeCluster} (${n})`;
+    $('#btn-cluster-archive').disabled = n === 0;
+  }
+}
+
 function renderMemories(mems){
-  const filtered = activeCluster ? (mems || []).filter(m => m.cluster === activeCluster) : (mems || []);
-  if (!filtered.length) { $('#memories').innerHTML = '<div class="empty">还没有匹配的压缩记忆，整理 worker 会在有新事件后自动提炼</div>'; return; }
+  const all = mems || [];
+  const filtered = all.filter(memPass);
+  const active = all.filter(m => m.state === 'active').length;
+  $('#mem-hint').textContent = `活跃 ${active} · 置顶 ${all.filter(m => m.pinned).length} · 今日新卡 ${all.filter(m => m.new_today).length} · 点击条目看溯源`;
+  updateSelBar();
+  if (!filtered.length) { $('#memories').innerHTML = '<div class="empty">没有匹配的压缩记忆，整理 worker 会在有新事件后自动提炼</div>'; return; }
   $('#memories').innerHTML = filtered.map(m => {
     const k = KIND[m.kind] || KIND.note;
     const stateBadge = m.state === 'superseded' ? '<span class="badge muted">历史版本</span>' : (m.state === 'archived' ? '<span class="badge bad">已归档</span>' : '');
-    const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : '';
-    const clusterBadge = m.cluster ? `<span class="tag-chip">${esc(m.cluster)}</span>` : '';
+    const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : (m.scope_label ? `<span class="badge ok">${esc(m.scope_label)}</span>` : '');
+    const clusterBadge = m.cluster ? `<span class="tag-chip">${esc(m.cluster)}</span><span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="${esc(m.cluster)}" title="修改主题簇">✎</span>` : `<span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="" title="设置主题簇">＋簇</span>`;
+    const hitsBadge = (m.hits || 0) > 0 ? `<span>命中 ${m.hits}</span>` : '<span class="badge warn">未召回</span>';
+    const newBadge = m.new_today ? '<span class="badge ok">今日</span>' : '';
     const rat = m.rationale ? `<div class="hint" style="margin-top:2px">理由：${esc(m.rationale)}</div>` : '';
+    const checked = selected.has(m.id) ? 'checked' : '';
     return `<div class="row-item" data-mid="${esc(m.id)}">
+      <input type="checkbox" class="msel" data-sel="${esc(m.id)}" ${checked} title="勾选后可批量归档">
       <span class="kind" style="background:${k[1]};color:${k[2]}">${k[0]}</span>
       <div class="row-main">
         <div class="row-brief">${esc(m.text)}</div>
         ${rat}
-        <div class="row-meta">${scopeBadge}${clusterBadge}${(m.version || 1) > 1 ? `<span>v${m.version}</span>` : ''}${(m.tags || []).map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}<span>${esc(m.date)}</span><span>来源 ${(m.sources || []).length} 条</span>${stateBadge}</div>
+        <div class="row-meta">${newBadge}${scopeBadge}${clusterBadge}${(m.version || 1) > 1 ? `<span>v${m.version}</span>` : ''}${(m.tags || []).map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}<span>${esc(m.date)}</span><span>来源 ${(m.sources || []).length} 条</span>${hitsBadge}${stateBadge}</div>
       </div>
       <div class="row-right">
         <span class="pin-btn" data-pin="${m.pinned ? 'unpin' : 'pin'}" data-id="${esc(m.id)}" title="置顶 / 取消置顶"><span class="pin ${m.pinned ? 'on' : ''}">${m.pinned ? '★' : '☆'}</span></span>
@@ -328,6 +427,32 @@ async function togglePin(id, action){
     toast(action === 'pin' ? '已置顶' : '已取消置顶');
     await load();
   } catch (e) { toast('操作失败'); }
+}
+
+async function editCluster(id, cur){
+  const v = prompt('设置主题簇（2–8 字）', cur || '');
+  if (v === null) return;
+  const cl = v.trim();
+  if (!cl) return;
+  try {
+    const r = await fetch('/api/memory/' + encodeURIComponent(id) + '/cluster', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({cluster: cl})});
+    if (!r.ok) throw new Error('bad');
+    toast('已改簇为「' + cl + '」');
+    await load();
+  } catch (e) { toast('改簇失败'); }
+}
+
+async function batchArchive(ids, label){
+  if (!ids.length) { toast('没有可归档的卡片'); return; }
+  if (!confirm(`确认归档${label || '选中'}的 ${ids.length} 张记忆卡？原文仍保留，可在事件详情里恢复。`)) return;
+  try {
+    const r = await fetch('/api/memories/batch', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ids, action: 'forget'})});
+    const d = await r.json();
+    toast('已归档 ' + (d.changed || 0) + ' 张');
+    selected.clear();
+    await load();
+    if (searching) doSearch();
+  } catch (e) { toast('批量归档失败'); }
 }
 
 async function openMemory(id){
@@ -365,6 +490,15 @@ function bindRows(){
   }));
 }
 
+function populateAgentFilter(byAgent){
+  const sel = $('#f-agent');
+  const cur = sel.value;
+  const keys = Object.keys(byAgent || {});
+  sel.innerHTML = '<option value="">全部来源</option>' + keys.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+  sel.value = keys.includes(cur) ? cur : '';
+  fAgent = sel.value;
+}
+
 async function load(){
   try {
     const r = await fetch('/api/overview', {cache: 'no-store'});
@@ -376,19 +510,30 @@ async function load(){
     $('#auth-box').style.display = 'none';
     const d = await r.json();
     current = d;
-    $('#chip-project').textContent = d.project;
-    $('#chip-project').title = d.store + ' · scope ' + d.scope;
+    const labels = d.labels || {};
+    const sel = $('#chip-project');
+    sel.innerHTML = '<option value="__all__">全部项目（所有作用域）</option>' + (d.scopes || []).filter(s => s !== 'global').map(s => {
+      const lab = (labels[s] && labels[s].label) || s;
+      return `<option value="${esc(s)}">${esc(lab)}</option>`;
+    }).join('');
+    sel.value = d.scope;
+    sel.title = d.project + ' · scope ' + d.scope;
     const st = $('#chip-state');
     st.textContent = d.paused ? '已暂停记录与召回' : ('运行中 · 全局记忆 ' + (d.stats.global_memories_active || 0) + ' 条');
     st.className = 'chip ' + (d.paused ? 'warn' : 'ok');
+    const ov = d.openviking || {};
+    const ovc = $('#chip-ov');
+    ovc.textContent = '语义索引 ' + (ov.ok ? '正常' : '降级') + (ov.version ? ' · v' + ov.version : '');
+    ovc.className = 'chip ' + (ov.ok ? 'ok' : 'warn');
     $('#updated').textContent = '更新于 ' + d.now.slice(11);
-    renderServices(d.services);
+    renderServices(d.services, d.stats);
     renderStats(d.stats);
-    renderDaily(d.stats.daily);
-    renderDist(d.stats.by_agent, d.stats.by_role);
+    renderDaily(d.stats.daily, d.stats.daily_memories);
+    renderDist(d.stats.by_agent, d.stats.by_role, d.stats.by_scope);
+    populateAgentFilter(d.stats.by_agent);
     renderClusters(d.clusters);
     renderMemories(d.memories);
-    if (!searching) renderList(d.recent, '最近记忆', '点击任意条目查看脱敏原文、归档或恢复');
+    if (!searching) renderList(d.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
   } catch (e) {
     $('#updated').textContent = '刷新失败：' + e.message;
   }
@@ -403,15 +548,14 @@ async function doSearch(){
     const r = await fetch('/api/search?q=' + encodeURIComponent(q), {cache: 'no-store'});
     const d = await r.json();
     const semantic = (d.semantic_ids || []).length;
-    renderList(d.hits || [], '搜索：' + q, `摘要优先召回 ${d.hits.length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引'));
-    bindRows();
+    renderList(d.hits || [], '搜索：' + q, `命中 ${(d.hits || []).length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引'));
   } catch (e) { toast('搜索失败'); }
 }
 function clearSearch(){
   searching = false;
   $('#q').value = '';
   $('#btn-clear').style.display = 'none';
-  if (current) renderList(current.recent, '最近记忆', '点击任意条目查看脱敏原文、归档或恢复');
+  if (lastList && current) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
 }
 
 async function openDetail(id){
@@ -460,6 +604,11 @@ $('#rem-in').addEventListener('keydown', e => { if (e.key === 'Enter') $('#btn-r
 
 $('#btn-search').addEventListener('click', doSearch);
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+$('#chip-project').addEventListener('change', e => {
+  const v = e.target.value || '';
+  document.cookie = 'pb_scope=' + encodeURIComponent(v) + '; path=/; max-age=31536000; samesite=lax';
+  location.reload();
+});
 $('#btn-clear').addEventListener('click', clearSearch);
 $('#m-close').addEventListener('click', closeDetail);
 $('#overlay').addEventListener('click', e => { if (e.target === $('#overlay')) closeDetail(); });
@@ -468,7 +617,29 @@ $('#m-restore').addEventListener('click', () => setState('restore'));
 $('#m-pin').addEventListener('click', () => { if (detailKind === 'memory' && detailId) { const id = detailId; closeDetail(); togglePin(id, detailPinned ? 'unpin' : 'pin'); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 
+$('#f-new').addEventListener('change', e => { onlyNew = e.target.checked; renderMemories(current.memories); });
+$('#f-never').addEventListener('change', e => { onlyNever = e.target.checked; renderMemories(current.memories); });
+$('#f-agent').addEventListener('change', e => { fAgent = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
+$('#f-role').addEventListener('change', e => { fRole = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
+$('#btn-batch-archive').addEventListener('click', () => batchArchive([...selected], '选中'));
+$('#btn-batch-clear').addEventListener('click', () => { selected.clear(); renderMemories(current.memories); });
+$('#btn-cluster-archive').addEventListener('click', () => {
+  if (!activeCluster || !current) return;
+  const ids = (current.memories || []).filter(m => (m.cluster || '') === activeCluster && m.state === 'active').map(m => m.id);
+  batchArchive(ids, '「' + activeCluster + '」簇');
+});
+
+document.addEventListener('change', e => {
+  const cb = e.target.closest('.msel');
+  if (!cb) return;
+  if (cb.checked) selected.add(cb.dataset.sel); else selected.delete(cb.dataset.sel);
+  updateSelBar();
+});
+
 document.addEventListener('click', e => {
+  if (e.target.closest('.msel')) { e.stopPropagation(); return; }
+  const ec = e.target.closest('[data-editcluster]');
+  if (ec) { e.stopPropagation(); editCluster(ec.dataset.editcluster, ec.dataset.cur || ''); return; }
   const clus = e.target.closest('[data-cluster]');
   if (clus) { activeCluster = clus.dataset.cluster || ''; if (current) { renderClusters(current.clusters); renderMemories(current.memories); } return; }
   const pinBtn = e.target.closest('.pin-btn');

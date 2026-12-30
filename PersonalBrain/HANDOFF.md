@@ -1,6 +1,6 @@
 # PersonalBrain 全阶段结项与运行手册（P0–P7 全部验收通过）
 
-> **更新时间**：2026-12-29  
+> **更新时间**：2026-12-30  
 > **核心目录**：`<PB>`（项目根目录，任意路径自适应）  
 > **数据根目录**：`~/Library/Application Support/PersonalBrain/v01/`（含 `global/` 全局层、各 `<project_scope>/` 项目层、`ov.conf`、`dashboard.token`、`viking/`）  
 > **备份目录**：`~/Library/Application Support/PersonalBrain/backups/`  
@@ -46,6 +46,7 @@
 3. **打开本地看板（自动携带鉴权令牌）**  
    - 双击 `<PB>/PersonalBrain.command` 选择 **`13`**，或执行：  
      `open "http://127.0.0.1:8765/?token=$(cat ~/Library/Application\ Support/PersonalBrain/v01/dashboard.token)"`
+   - 看板 v2（2026-12-30）：默认打开「全部项目」总览（不再落到最近写入的小项目库）；统计卡显示整理队列吞吐/预计剩余时间、小模型提炼成功率（LLM / 规则回退）、从未召回 / 无来源卡 / 未分簇占比、OpenViking 状态；支持「今日新卡（收件箱）」与「只看从未召回」筛选、勾选批量归档、按主题簇一键归档、行内改簇（✎）；事件列表可按来源/角色筛选；全部项目搜索逐库做语义召回。
 4. **“回忆当时为什么这么想”与追根溯源**  
    - 自然提问：`brain.py context "当时为什么禁用… / 之前是怎么想的"` 或 MCP `memory_search`（自动触发 `Why-Recall`，返回结论 + `rationale` + `history` 版本演进链 + 关联原对话）。  
    - 精确回溯：`brain.py trace <m...或事件ID>` 或 MCP `memory_trace(target_id="...")`。

@@ -1,5 +1,5 @@
 """Local dashboard for PersonalBrain (loopback only, port 8765, token/cookie protected)."""
-import contextlib, datetime, json, os, secrets, socket, sqlite3, subprocess, time, urllib.request
+import contextlib, datetime, json, os, re, secrets, socket, sqlite3, subprocess, time, urllib.request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -7,6 +7,7 @@ import brain
 
 BASE = Path(__file__).resolve().parent
 app = FastAPI(title='PersonalBrain Dashboard')
+ALL_SCOPE = '__all__'
 
 SERVICES = [
     ('ollama', 'Ollama 本地模型', 11434, 'bge-m3 · qwen2.5:3b'),
@@ -93,14 +94,275 @@ def ov_health():
         return {'ok': False}
 
 
-def _project_ctx():
+def load_labels():
+    try:
+        data = json.loads((brain.HOME / 'labels.json').read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _latest_scope(labels):
+    """Most recently active labeled project scope (so the dashboard opens on the project just written to)."""
+    best = None
+    for name in labels:
+        if not re.fullmatch(r'[0-9a-f]{16}', name):
+            continue
+        p = brain.HOME / name / 'events.db'
+        if not p.exists():
+            continue
+        try:
+            with contextlib.closing(sqlite3.connect(str(p))) as db:
+                row = db.execute("SELECT max(ts) FROM events WHERE state='active'").fetchone()
+            ts = row[0] if row else None
+        except sqlite3.Error:
+            continue
+        if ts and (best is None or ts > best[0]):
+            best = (ts, name)
+    return best[1] if best else None
+
+
+def _project_ctx(req=None):
+    """Scope from ?scope=/cookie pb_scope, else the most recently active labeled project, else this dashboard's own project."""
+    labels = load_labels()
+    cands = []
+    if req is not None:
+        cands = [req.query_params.get('scope'), req.cookies.get('pb_scope')]
+    for c in cands:
+        if c and re.fullmatch(r'[0-9a-f]{16}', c) and (brain.HOME / c / 'events.db').exists():
+            proj = (labels.get(c) or {}).get('project') or c
+            return proj, c, brain.HOME / c
+    sc = _latest_scope(labels)
+    if sc:
+        return labels[sc]['project'], sc, brain.HOME / sc
     proj = brain.resolve_project(BASE.parent)
     sc = brain.scope_of(proj)
+    brain.register_scope_label(sc, proj)
     return proj, sc, brain.HOME / sc
 
 
-def overview():
-    proj, sc, sdir = _project_ctx()
+def _selected_scope(req):
+    if req is None:
+        return ''
+    return req.query_params.get('scope') or req.cookies.get('pb_scope') or ''
+
+
+def _scope_label(name, labels):
+    if name == 'global':
+        return '全局'
+    rec = labels.get(name) or {}
+    return rec.get('label') or name[:8]
+
+
+def _scope_holding(ident):
+    """Find which scope db contains this event/memory id (used by the all-projects view)."""
+    if not ident:
+        return None
+    table = 'memories' if str(ident).startswith('m') else 'events'
+    for name in brain.all_scopes():
+        p = brain.HOME / name / 'events.db'
+        if not p.exists():
+            continue
+        try:
+            with contextlib.closing(sqlite3.connect(str(p))) as db:
+                if db.execute(f'SELECT 1 FROM {table} WHERE id=?', (ident,)).fetchone():
+                    return name
+        except sqlite3.Error:
+            continue
+    return None
+
+
+def _scope_choice(req):
+    """No explicit scope chosen -> open on the all-projects console view."""
+    return _selected_scope(req) or ALL_SCOPE
+
+
+def _consolidation_stats(scope_names):
+    """Aggregate consolidate jobs (last 24h) for throughput / ETA / LLM-fallback ratio."""
+    now = time.time()
+    out = {'jobs_llm_ok': 0, 'jobs_rule_fallback': 0, 'jobs_recent_events': 0, 'jobs_recent_elapsed': 0.0,
+           'jobs_last_done_at': None, 'jobs_last_batches': 0, 'jobs_running_since': None,
+           'jobs_running_scope': None, 'jobs_rate_per_min': 0.0}
+    small = [0, 0.0]
+    for name in scope_names:
+        p = brain.HOME / name / 'events.db'
+        if not p.exists():
+            continue
+        try:
+            with contextlib.closing(brain.connect_named(name)) as db:
+                rows = db.execute("SELECT status, created, finished, result FROM jobs WHERE kind='consolidate' ORDER BY id DESC LIMIT 80").fetchall()
+        except sqlite3.Error:
+            continue
+        for r in rows:
+            if r['status'] == 'running' and out['jobs_running_since'] is None:
+                out['jobs_running_since'] = r['created']
+                out['jobs_running_scope'] = name
+            if r['status'] != 'done' or not r['finished'] or now - r['finished'] > 86400:
+                continue
+            try:
+                res = json.loads(r['result'] or '{}')
+            except Exception:
+                continue
+            ev = int(res.get('events') or 0)
+            el = float(res.get('elapsed') or 0)
+            if ev <= 0:
+                continue
+            if ev >= 5:
+                out['jobs_recent_events'] += ev
+                out['jobs_recent_elapsed'] += el
+            else:
+                small[0] += ev
+                small[1] += el
+            for m, n in (res.get('modes') or {}).items():
+                if m == 'llm':
+                    out['jobs_llm_ok'] += int(n)
+                elif m == 'rule_fallback':
+                    out['jobs_rule_fallback'] += int(n)
+            if out['jobs_last_done_at'] is None or r['finished'] > out['jobs_last_done_at']:
+                out['jobs_last_done_at'] = r['finished']
+                out['jobs_last_batches'] = int(res.get('batches') or 0)
+    if out['jobs_recent_elapsed'] <= 0 and small[1] > 0:
+        out['jobs_recent_events'], out['jobs_recent_elapsed'] = small
+    if out['jobs_recent_elapsed'] > 0:
+        out['jobs_rate_per_min'] = round(out['jobs_recent_events'] / out['jobs_recent_elapsed'] * 60, 1)
+    out['jobs_recent_elapsed'] = round(out['jobs_recent_elapsed'], 1)
+    return out
+
+
+def _finish_stats(stats, scope_names):
+    stats.update(_consolidation_stats(scope_names))
+    un = stats.get('unprocessed') or 0
+    rate = stats.get('jobs_rate_per_min') or 0
+    stats['jobs_eta_min'] = round(un / rate, 1) if un and rate > 0 else None
+    cnt = stats.get('_wcnt') or 0
+    stats['memories_avg_weight'] = round((stats.get('_wsum') or 0) / cnt, 2) if cnt else 0
+    mem_active = stats.get('memories_active') or 0
+    stats['memories_uncat_pct'] = round((stats.get('memories_uncat') or 0) / mem_active * 100) if mem_active else 0
+    for k in ('_wsum', '_wcnt'):
+        stats.pop(k, None)
+    return stats
+
+
+def _overview_all():
+    labels = load_labels()
+    names = brain.all_scopes()
+    stats = {'total': 0, 'active': 0, 'archived': 0, 'pending': 0, 'today': 0, 'by_agent': {}, 'by_role': {},
+             'daily': [], 'daily_memories': [], 'by_scope': [], 'jsonl_bytes': 0, 'jsonl_files': 0, 'last_event_ts': None,
+             'memories_total': 0, 'memories_active': 0, 'memories_superseded': 0, 'memories_archived': 0,
+             'memories_today': 0, 'memories_never_hit': 0, 'memories_orphan': 0, 'memories_uncat': 0,
+             '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
+             'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
+    recent, memories, cluster_counts, counts, mcounts, scope_rows = [], [], {}, {}, {}, {}
+    today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    for name in names:
+        sdir = brain.HOME / name
+        if not (sdir / 'events.db').exists():
+            continue
+        is_global = name == 'global'
+        for f in sdir.glob('*.jsonl'):
+            try:
+                stats['jsonl_bytes'] += f.stat().st_size
+                stats['jsonl_files'] += 1
+            except OSError:
+                pass
+        try:
+            with contextlib.closing(brain.connect_named(name)) as db:
+                stats['total'] += db.execute('SELECT count(*) FROM events').fetchone()[0]
+                stats['active'] += db.execute("SELECT count(*) FROM events WHERE state='active'").fetchone()[0]
+                stats['archived'] += db.execute("SELECT count(*) FROM events WHERE state='archived'").fetchone()[0]
+                stats['pending'] += db.execute("SELECT count(*) FROM events WHERE state='active' AND synced=0").fetchone()[0]
+                stats['today'] += db.execute('SELECT count(*) FROM events WHERE ts>=?', (today0,)).fetchone()[0]
+                for r in db.execute('SELECT agent, count(*) c FROM events GROUP BY agent'):
+                    stats['by_agent'][r['agent']] = stats['by_agent'].get(r['agent'], 0) + r['c']
+                for r in db.execute('SELECT role, count(*) c FROM events GROUP BY role'):
+                    stats['by_role'][r['role']] = stats['by_role'].get(r['role'], 0) + r['c']
+                ts = db.execute('SELECT max(ts) FROM events').fetchone()[0]
+                if ts and (stats['last_event_ts'] is None or ts > stats['last_event_ts']):
+                    stats['last_event_ts'] = ts
+                for r in db.execute('SELECT ts FROM events WHERE ts>=?', (today0 - 13 * 86400,)):
+                    d = datetime.date.fromtimestamp(r['ts']).isoformat()
+                    counts[d] = counts.get(d, 0) + 1
+                for r in db.execute('SELECT ts FROM memories WHERE ts>=?', (today0 - 13 * 86400,)):
+                    d = datetime.date.fromtimestamp(r['ts']).isoformat()
+                    mcounts[d] = mcounts.get(d, 0) + 1
+                stats['memories_today'] += db.execute('SELECT count(*) FROM memories WHERE ts>=?', (today0,)).fetchone()[0]
+                stats['memories_never_hit'] += db.execute("SELECT count(*) FROM memories WHERE state='active' AND (hits IS NULL OR hits=0)").fetchone()[0]
+                stats['memories_orphan'] += db.execute("SELECT count(*) FROM memories WHERE state='active' AND (sources IS NULL OR sources='' OR sources='[]')").fetchone()[0]
+                stats['memories_uncat'] += db.execute("SELECT count(*) FROM memories WHERE state='active' AND (cluster IS NULL OR cluster='' OR cluster='常规记忆')").fetchone()[0]
+                wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
+                stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
+                stats['_wcnt'] += (wr['c'] or 0)
+                scope_rows[name] = {'events': db.execute('SELECT count(*) FROM events').fetchone()[0],
+                                    'memories': db.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]}
+                for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
+                    item = dict(r)
+                    item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
+                    item['brief'] = (r['brief'] or r['text'] or '')[:120]
+                    item.pop('text', None)
+                    item['scope_label'] = _scope_label(name, labels)
+                    recent.append(item)
+                for r in db.execute('SELECT * FROM memories ORDER BY ts DESC LIMIT 40'):
+                    item = dict(r)
+                    item['scope'] = 'global' if is_global else 'project'
+                    item['scope_label'] = _scope_label(name, labels)
+                    item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
+                    try: item['tags'] = json.loads(r['tags'] or '[]')
+                    except Exception: item['tags'] = []
+                    try: item['sources'] = json.loads(r['sources'] or '[]')
+                    except Exception: item['sources'] = []
+                    item['pinned'] = bool(r['pinned'])
+                    item['new_today'] = (r['ts'] or 0) >= today0
+                    if item['state'] == 'active' and item.get('cluster'):
+                        cluster_counts[item['cluster']] = cluster_counts.get(item['cluster'], 0) + 1
+                    memories.append(item)
+                for r in db.execute('SELECT state, count(*) c FROM memories GROUP BY state'):
+                    key = 'memories_' + r['state']
+                    if key in stats:
+                        stats[key] += r['c']
+                    stats['memories_total'] += r['c']
+                if is_global:
+                    stats['global_memories_active'] = db.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]
+                stats['unprocessed'] += db.execute("SELECT count(*) FROM events WHERE processed=0 AND state='active'").fetchone()[0]
+                for r in db.execute('SELECT status, count(*) c FROM jobs GROUP BY status'):
+                    key = 'jobs_' + r['status']
+                    if key in stats:
+                        stats[key] += r['c']
+        except sqlite3.Error:
+            continue
+    base = datetime.date.today()
+    stats['daily'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
+                       'count': counts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
+    stats['daily_memories'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
+                                'count': mcounts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
+    stats['by_scope'] = [{'name': _scope_label(n, labels), 'events': v['events'], 'memories': v['memories']}
+                         for n, v in sorted(scope_rows.items(), key=lambda kv: kv[1]['events'], reverse=True)]
+    _finish_stats(stats, names)
+    memories.sort(key=lambda x: (1 if x.get('pinned') else 0, x.get('ts') or 0), reverse=True)
+    recent.sort(key=lambda x: x.get('ts') or 0, reverse=True)
+    services = []
+    for name, title, port, model in SERVICES:
+        ok, latency = tcp_check(port) if port else (None, None)
+        ld = launchd_info(name)
+        item = {'name': name, 'title': title, 'port': port, 'model': model, 'ok': ok, 'latency_ms': latency,
+                'state': ld.get('state', 'unknown'), 'pid': ld.get('pid'), 'runs': ld.get('runs'),
+                'last_exit': ld.get('last_exit_code')}
+        if port and name.startswith('ollama') and ok:
+            item['loaded'] = ollama_ps(port)
+        services.append(item)
+    clusters = [{'name': k, 'count': v} for k, v in sorted(cluster_counts.items(), key=lambda x: x[1], reverse=True)]
+    return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': '全部项目（所有作用域）',
+            'scope': ALL_SCOPE, 'store': str(brain.HOME), 'scopes': names, 'labels': labels, 'paused': False,
+            'services': services, 'openviking': ov_health(), 'stats': stats, 'clusters': clusters,
+            'recent': recent[:80], 'memories': memories[:80]}
+
+
+def overview(req=None):
+    if _scope_choice(req) == ALL_SCOPE:
+        return _overview_all()
+    proj, sc, sdir = _project_ctx(req)
+    labels = load_labels()
+    if sc in labels and labels[sc].get('project'):
+        proj = labels[sc]['project']
     paused = (sdir / 'paused').exists()
     services = []
     for name, title, port, model in SERVICES:
@@ -114,13 +376,16 @@ def overview():
         services.append(item)
 
     stats = {'total': 0, 'active': 0, 'archived': 0, 'pending': 0, 'today': 0, 'by_agent': {}, 'by_role': {},
-             'daily': [], 'jsonl_bytes': 0, 'jsonl_files': 0, 'last_event_ts': None,
+             'daily': [], 'daily_memories': [], 'by_scope': [], 'jsonl_bytes': 0, 'jsonl_files': 0, 'last_event_ts': None,
              'memories_total': 0, 'memories_active': 0, 'memories_superseded': 0, 'memories_archived': 0,
-             'global_memories_active': 0, 'unprocessed': 0,
+             'memories_today': 0, 'memories_never_hit': 0, 'memories_orphan': 0, 'memories_uncat': 0,
+             '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
              'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
     recent = []
     memories = []
     cluster_counts = {}
+    mcounts = {}
+    global_events = 0
     try:
         with contextlib.closing(brain.connect_named(sc)) as db:
             stats['total'] = db.execute('SELECT count(*) FROM events').fetchone()[0]
@@ -141,6 +406,16 @@ def overview():
                 counts[d] = counts.get(d, 0) + 1
             stats['daily'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
                                'count': counts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
+            for r in db.execute('SELECT ts FROM memories WHERE ts>=?', (today0 - 13 * 86400,)):
+                d = datetime.date.fromtimestamp(r['ts']).isoformat()
+                mcounts[d] = mcounts.get(d, 0) + 1
+            stats['memories_today'] = db.execute('SELECT count(*) FROM memories WHERE ts>=?', (today0,)).fetchone()[0]
+            stats['memories_never_hit'] = db.execute("SELECT count(*) FROM memories WHERE state='active' AND (hits IS NULL OR hits=0)").fetchone()[0]
+            stats['memories_orphan'] = db.execute("SELECT count(*) FROM memories WHERE state='active' AND (sources IS NULL OR sources='' OR sources='[]')").fetchone()[0]
+            stats['memories_uncat'] = db.execute("SELECT count(*) FROM memories WHERE state='active' AND (cluster IS NULL OR cluster='' OR cluster='常规记忆')").fetchone()[0]
+            wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
+            stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
+            stats['_wcnt'] += (wr['c'] or 0)
             for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
                 item = dict(r)
                 item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
@@ -156,6 +431,7 @@ def overview():
                 try: item['sources'] = json.loads(r['sources'] or '[]')
                 except Exception: item['sources'] = []
                 item['pinned'] = bool(r['pinned'])
+                item['new_today'] = (r['ts'] or 0) >= today0
                 if item['state'] == 'active' and item.get('cluster'):
                     cluster_counts[item['cluster']] = cluster_counts.get(item['cluster'], 0) + 1
                 memories.append(item)
@@ -168,6 +444,7 @@ def overview():
         if (brain.HOME / 'global' / 'events.db').exists():
             with contextlib.closing(brain.connect_named('global')) as gdb:
                 stats['global_memories_active'] = gdb.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]
+                global_events = gdb.execute("SELECT count(*) FROM events WHERE state='active'").fetchone()[0]
                 for r in gdb.execute("SELECT * FROM memories ORDER BY ts DESC LIMIT 20"):
                     item = dict(r)
                     item['scope'] = 'global'
@@ -177,9 +454,15 @@ def overview():
                     try: item['sources'] = json.loads(r['sources'] or '[]')
                     except Exception: item['sources'] = []
                     item['pinned'] = bool(r['pinned'])
+                    item['new_today'] = (r['ts'] or 0) >= today0
                     if item['state'] == 'active' and item.get('cluster'):
                         cluster_counts[item['cluster']] = cluster_counts.get(item['cluster'], 0) + 1
                     memories.append(item)
+        stats['daily_memories'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
+                                    'count': mcounts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
+        stats['by_scope'] = [{'name': _scope_label(sc, labels), 'events': stats['total'], 'memories': stats['memories_active']},
+                             {'name': '全局', 'events': global_events, 'memories': stats['global_memories_active']}]
+        _finish_stats(stats, [sc] + (['global'] if (brain.HOME / 'global' / 'events.db').exists() else []))
     except sqlite3.Error as exc:
         stats['error'] = str(exc)
 
@@ -193,7 +476,7 @@ def overview():
 
     clusters = [{'name': k, 'count': v} for k, v in sorted(cluster_counts.items(), key=lambda x: x[1], reverse=True)]
     return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': str(proj),
-            'scope': sc, 'store': str(sdir), 'scopes': brain.all_scopes(), 'paused': paused, 'services': services,
+            'scope': sc, 'store': str(sdir), 'scopes': brain.all_scopes(), 'labels': labels, 'paused': paused, 'services': services,
             'openviking': ov_health(), 'stats': stats, 'clusters': clusters, 'recent': recent, 'memories': memories[:50]}
 
 
@@ -232,7 +515,7 @@ async def api_auth(req: Request):
 @app.get('/api/overview')
 def api_overview(req: Request):
     check_auth(req)
-    return JSONResponse(overview())
+    return JSONResponse(overview(req))
 
 
 @app.get('/api/search')
@@ -241,7 +524,32 @@ def api_search(req: Request, q: str = ''):
     q = q.strip()
     if not q:
         return JSONResponse({'query': q, 'hits': []})
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        hits, seen = [], set()
+        try:
+            from local_ov import find as finder
+        except Exception:
+            finder = None
+        for name in brain.all_scopes():
+            if not (brain.HOME / name / 'events.db').exists():
+                continue
+            ids = []
+            if finder is not None:
+                try:
+                    ids = list(finder(brain.clean(q)[:512], timeout=1.2, scope=name))
+                except Exception:
+                    ids = []
+            with contextlib.closing(brain.connect_named(name)) as db:
+                for h in brain.recall(db, q, None, ids):
+                    if h['id'] in seen:
+                        continue
+                    seen.add(h['id'])
+                    h['scope_label'] = _scope_label(name, load_labels())
+                    if h['id'] in ids:
+                        h['semantic'] = True
+                    hits.append(h)
+        return JSONResponse({'query': q, 'semantic_ids': sorted({x for h in hits if h.get('semantic') for x in [h['id']]}), 'hits': hits[:30]})
+    _, sc, _ = _project_ctx(req)
     ids = []
     try:
         from local_ov import find
@@ -262,7 +570,10 @@ async def api_remember(req: Request):
     scope = 'global' if body.get('scope') == 'global' else 'project'
     if not text:
         raise HTTPException(400, 'empty text')
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        sc = _latest_scope(load_labels()) or brain.scope_of(brain.resolve_project(BASE.parent))
+    else:
+        _, sc, _ = _project_ctx(req)
     target_sc = 'global' if scope == 'global' else sc
     with contextlib.closing(brain.connect_named(target_sc)) as db:
         eid = brain.capture(db, 'dashboard', 'web', 'user', text, secrets.token_hex(8))
@@ -272,7 +583,12 @@ async def api_remember(req: Request):
 @app.get('/api/event/{eid}')
 def api_event(req: Request, eid: str):
     check_auth(req)
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        sc = _scope_holding(eid)
+        if not sc:
+            raise HTTPException(404, 'not found')
+    else:
+        _, sc, _ = _project_ctx(req)
     with contextlib.closing(brain.connect_named(sc)) as db:
         d = brain.trace_target(db, eid)
     if not d or d.get('type') != 'event':
@@ -286,7 +602,12 @@ def api_state(req: Request, eid: str, action: str):
     check_auth(req)
     if action not in ('forget', 'restore'):
         raise HTTPException(400, 'bad action')
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        sc = _scope_holding(eid)
+        if not sc:
+            raise HTTPException(404, 'not found')
+    else:
+        _, sc, _ = _project_ctx(req)
     with contextlib.closing(brain.connect_named(sc)) as db:
         n = brain.set_event_state(db, eid, action, log_op=True)
     return JSONResponse({'id': eid, 'state': 'archived' if action == 'forget' else 'active', 'changed': n})
@@ -295,7 +616,12 @@ def api_state(req: Request, eid: str, action: str):
 @app.get('/api/memory/{mid}')
 def api_memory(req: Request, mid: str):
     check_auth(req)
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        sc = _scope_holding(mid)
+        if not sc:
+            raise HTTPException(404, 'not found')
+    else:
+        _, sc, _ = _project_ctx(req)
     with contextlib.closing(brain.connect_named(sc)) as db:
         tr = brain.trace_target(db, mid)
         if not tr or tr.get('type') != 'memory':
@@ -327,9 +653,14 @@ def api_memory_action(req: Request, mid: str, action: str):
     check_auth(req)
     if action not in ('pin', 'unpin', 'forget', 'restore'):
         raise HTTPException(400, 'bad action')
-    _, sc, _ = _project_ctx()
+    if _scope_choice(req) == ALL_SCOPE:
+        found = _scope_holding(mid)
+        names = [found] if found else []
+    else:
+        _, sc, _ = _project_ctx(req)
+        names = [sc, 'global']
     changed = 0
-    for name in [sc, 'global']:
+    for name in names:
         if name == 'global' and not (brain.HOME / 'global' / 'events.db').exists():
             continue
         with contextlib.closing(brain.connect_named(name)) as db:
@@ -346,3 +677,49 @@ def api_memory_action(req: Request, mid: str, action: str):
                 changed = n
                 break
     return JSONResponse({'id': mid, 'action': action, 'changed': changed})
+
+
+@app.post('/api/memory/{mid}/cluster')
+async def api_memory_cluster(req: Request, mid: str):
+    check_auth(req)
+    body = await req.json()
+    cluster = str(body.get('cluster') or '').strip()[:24]
+    if not cluster:
+        raise HTTPException(400, 'empty cluster')
+    sc = _scope_holding(mid)
+    if not sc:
+        raise HTTPException(404, 'not found')
+    with contextlib.closing(brain.connect_named(sc)) as db:
+        with db:
+            n = db.execute('UPDATE memories SET cluster=?, updated=? WHERE id=?', (cluster, time.time(), mid)).rowcount
+    if n:
+        brain.oplog(sc, 'memory_cluster', 'memory', mid, {'value': cluster})
+    return JSONResponse({'id': mid, 'cluster': cluster, 'changed': n})
+
+
+@app.post('/api/memories/batch')
+async def api_memories_batch(req: Request):
+    check_auth(req)
+    body = await req.json()
+    ids = [str(x) for x in (body.get('ids') or [])][:300]
+    action = str(body.get('action') or '')
+    if action not in ('forget', 'restore', 'pin', 'unpin'):
+        raise HTTPException(400, 'bad action')
+    changed = 0
+    for mid in ids:
+        sc = _scope_holding(mid)
+        if not sc:
+            continue
+        with contextlib.closing(brain.connect_named(sc)) as db:
+            with db:
+                if action in ('pin', 'unpin'):
+                    n = db.execute('UPDATE memories SET pinned=? WHERE id=?', (1 if action == 'pin' else 0, mid)).rowcount
+                else:
+                    n = db.execute('UPDATE memories SET state=? WHERE id=?', ('archived' if action == 'forget' else 'active', mid)).rowcount
+        if n:
+            if action in ('pin', 'unpin'):
+                brain.oplog(sc, action, 'memory', mid)
+            else:
+                brain.oplog(sc, 'memory_archive', 'memory', mid, {'value': 1 if action == 'forget' else 0})
+            changed += n
+    return JSONResponse({'changed': changed, 'action': action})

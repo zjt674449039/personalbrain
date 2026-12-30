@@ -76,7 +76,7 @@ git clone https://github.com/zjt674449039/personalbrain.git ~/PersonalBrain-Kit
 PB_PY=~/PersonalBrain-Kit/PersonalBrain/.arm64/bin/python
 PB_CLI=~/PersonalBrain-Kit/PersonalBrain/brain.py
 
-# 1. 打开本地运行看板（带本地随机 Token 鉴权 + 主题聚类 + PWA 移动端适配）
+# 1. 打开本地运行看板（Token 鉴权 + PWA；默认全项目总览：服务健康 / 整理队列与 ETA / 记忆健康度 / 主题簇 + 收件箱 / 批量归档 / 改簇 / 跨库语义搜索）
 ~/PersonalBrain-Kit/PersonalBrain/bin/pb-dashboard
 
 # 2. 查看当前工作区与全局层状态
