@@ -37,8 +37,9 @@
 ## 3. 日常使用入口速查
 
 1. **WorkBuddy 全局使用**  
-   - 已配置 `~/.workbuddy-ai/mcp.json` 与 `~/.workbuddy-ai/skills/personalbrain/SKILL.md`。  
-   - **首次激活提醒**：请打开 WorkBuddy **连接器管理页 → 右上角“自定义连接器”**，对 `personalbrain` 点击 **Trust（信任）** 即可在所有新对话中直接调用 7 个 MCP 记忆工具（未点击前，全局 Skill 也会自动降级使用本地 CLI，功能无缝可用）。
+   - 已配置 `~/.workbuddy/mcp.json`（国内版）与 `~/.workbuddy-ai/mcp.json`（国际版），条目含 `type: "stdio"` 与 `cwd`（指向 `<PB>`）；同时写入两版用户级 `skills/personalbrain/SKILL.md`。
+   - **首次激活提醒**：在 WorkBuddy **连接器管理页 → 右上角“自定义连接器”** 对 `personalbrain` 点击 **Trust（信任）**。信任记录在 `~/.workbuddy*/mcp-approvals.json`（配置变更后哈希会变，需重新信任）。
+   - **已知问题（WorkBuddy 5.14.x 国内版 / 5.13.x 国际版）**：自定义 stdio MCP 由 harness 执行器物化，但这两个版本中 `personalbrain` 会一直停在 `MCP server personalbrain is unavailable`（宿主自身 probe 为 ready；`strictMcpConfig` 与此无关，harness 执行器在独立探针中可正常返回 7 个工具，问题在 WorkBuddy 主进程的运行时装配）。此时 **技能仍会自动加载并走 CLI 兜底**（`brain.py context/remember/trace`，读写同一本机库，召回与写入与 MCP 等价，仅少 `memory_pin/archive/trace` 的 MCP 快捷入口）。等 WorkBuddy 修复后无需改配置即可自动恢复 MCP 工具。
 2. **Claude Code / Codex 任意目录启动**  
    - `<PB>/PersonalBrain/bin/pb-claude`（任意项目目录下运行，自动按当前仓库隔离项目记忆并共享全局偏好）  
    - `<PB>/PersonalBrain/bin/pb-codex`（任意项目目录下直连原生 ARM64 Ollama，含 Hooks + 7 个 MCP 工具）
