@@ -3,7 +3,7 @@
 2. Online SQLite .backup() + SHA256 restore + tamper detection + physical privacy purge (JSONL/SQLite/FTS/OV)
 3. Multi-Mac idempotent sync via append-only JSONL + oplog shards + optional Git remote repository
 """
-import http.cookiejar, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import base64, http.cookiejar, json, os, shutil, socket, sqlite3, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -79,8 +79,10 @@ with tempfile.TemporaryDirectory(dir=BASE / 'runtime') as tmp:
         shutil.copy2(REAL_HOME / 'ov.conf', storeA / 'ov.conf')
         os.chmod(storeA / 'ov.conf', 0o600)
 
+    SYNC_KEY = base64.urlsafe_b64encode(os.urandom(32)).decode()
+
     def cli(home_dir, proj_dir, *args):
-        env = dict(os.environ, HOME=str(home_dir), PB_PROJECT=str(proj_dir), PB_CONSOLIDATE_LLM='0')
+        env = dict(os.environ, HOME=str(home_dir), PB_PROJECT=str(proj_dir), PB_CONSOLIDATE_LLM='0', PB_SYNC_KEY=SYNC_KEY)
         return subprocess.check_output([PY, '-E', '-s', str(BASE / 'brain.py'), *args], env=env, text=True).strip()
 
     e_keep = cli(homeA, projA, 'remember', '项目决定采用本地 SQLite WAL 作为核心存储（因为单机零依赖且支持并发读）。')
@@ -140,6 +142,13 @@ with tempfile.TemporaryDirectory(dir=BASE / 'runtime') as tmp:
     cli(mac1, shared_proj, 'pin', id1)
     g1 = json.loads(cli(mac1, shared_proj, 'git-sync', str(syncA)))
     assert g1['committed'] and g1['pushed'], g1
+    enc_shards = list(syncA.glob('*/*.jsonl.enc'))
+    assert enc_shards and g1['exported'].get('encrypted') is True, g1
+    assert not list(syncA.glob('*/*.jsonl')), 'plaintext shards must not be exported in encrypted mode'
+    for f in enc_shards:
+        blob = f.read_bytes()
+        assert blob.startswith(b'PBSYNC01'), 'missing shard magic'
+        assert b'Tailscale' not in blob and b'Mac1' not in blob, 'shard leaked plaintext'
 
     subprocess.run(['git', 'clone', '-q', str(bare_remote), str(syncB)], check=True)
     subprocess.run(['git', '-C', str(syncB), 'config', 'user.email', 'mac2@local'], check=True)

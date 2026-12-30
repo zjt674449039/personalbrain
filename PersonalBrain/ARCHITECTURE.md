@@ -10,7 +10,7 @@
 
 | 文件 | 行级职责边界 |
 |---|---|
-| `brain.py` | **存储与核心检索引擎**：动态项目根解析（`resolve_project`）、`global` 与 `<project_scope>` 双层 SQLite/FTS5/JSONL 读写、凭据脱敏（`clean`）、三层混合召回（`recall`）、`Why-Recall` 溯源与版本链遍历（`trace_target` / `version_chain`）、来源归档级联（`cascade_event_state`）、在线热备（`backup/restore-backup`）、物理擦除（`purge`）、分片幂等同步（`export-sync/import-sync/git-sync`）及统一 CLI/Hook 入口 |
+| `brain.py` | **存储与核心检索引擎**：动态项目根解析（`resolve_project`）、`global` 与 `<project_scope>` 双层 SQLite/FTS5/JSONL 读写、凭据脱敏（`clean`）、三层混合召回（`recall`）、`Why-Recall` 溯源与版本链遍历（`trace_target` / `version_chain`）、来源归档级联（`cascade_event_state`）、在线热备（`backup/restore-backup`）、物理擦除（`purge`）、分片幂等同步（`export-sync/import-sync/git-sync`，分片默认 AES-256-GCM 端到端加密）及统一 CLI/Hook 入口 |
 | `consolidate.py` | **异步记忆整理与演化器**：批次提炼（提取 `kind`、`text`、`rationale`、`cluster`、`tags`、`refs`、`global`）、3B 小模型高优事件防漏兜底、否定词/数值反转冲突检测（`has_polarity_conflict`）、FTS5+向量候选召回后的二阶段 LLM 动作判定（`ADD / REINFORCE / SUPERSEDE`）、自然衰减（`decay`）、FTS5 全量重建（`rebuild`）及可选本地/云端混合模型路由（`llm.conf`） |
 | `local_ov.py` | **OpenViking 语义向量适配层**：仅限回环（`LocalOnly` 禁重定向、禁代理），按 `viking://resources/pb-global` 与 `viking://resources/pb-<scope>` 隔离同步原始事件摘要与活跃压缩记忆卡（`m<hash>.md`），提供带分数的语义召回与物理删除接口 |
 | `mcp_server.py` | **标准 MCP 2.x (stdio) 服务**：暴露 7 个工具（`memory_search`、`memory_remember`、`memory_trace`、`memory_list`、`memory_pin`、`memory_archive`、`memory_status`），全部支持显式传入 `project_dir` 与 `scope`（`auto | project | global`） |
@@ -33,7 +33,8 @@
     ├── dashboard.token              # 本地看板访问令牌（0600）
     ├── device_id                    # 当前设备随机短标识（用于多机同步分片命名）
     ├── llm.conf                     # [可选] 混合大模型整理配置（默认不存在，纯本地运行）
-    ├── sync-repo/                   # [可选] 个人私有 Git 同步工作区（仅存脱敏 *.jsonl 与 oplog-*.jsonl）
+    ├── sync.key                       # 同步分片 E2EE 密钥（32B urlsafe-base64，0600，绝不入库）
+    ├── sync-repo/                     # [可选] 个人私有 Git 同步工作区（仅存 AES-256-GCM 加密的 *.jsonl.enc 分片）
     ├── viking/                      # OpenViking 向量索引工作区（可随时重建）
     ├── global/                      # 全局跨项目偏好层（events.db + *.jsonl + oplog.jsonl）
     └── <16位项目路径SHA256前缀>/    # 各项目独立隔离层（events.db + *.jsonl + oplog.jsonl）
@@ -85,7 +86,7 @@
 
 1. **模型升级与混合路由调优**：在 32GB+ 内存机器上可将 `PB_CONSOLIDATE_MODEL` 从 `qwen2.5:3b` 平滑升级至 `qwen2.5:7b` 或 `qwen3:8b`（仅需 `ollama pull` 并改环境变量），或在 `v01/llm.conf` 开启脱敏后的混合大模型深度整理。
 2. **专题级二级摘要（Cluster Overview）**：目前 `cluster` 已完成卡片级聚类归档，下一步可在 `worker.py` 增加每周任务，对同一 `cluster` 下超过 10 条的活跃卡片生成一张高层“专题综述卡”。
-3. **同步分片端到端加密（E2EE）**：若希望把记忆分片放到不可信网盘，可在 `export_sync / import_sync` 外层包一层基于本机密钥（Age /ChaCha20-Poly1305）的对称加密（`.jsonl.enc`）。
+3. **同步分片端到端加密（E2EE，已实现）**：`export_sync` 默认用 AES-256-GCM 加密分片（文件头 `PBSYNC01` + 12B nonce + 密文/认证标签），密钥来自 `PB_SYNC_KEY`（urlsafe-base64）或 `HOME/sync.key`（首次导出自动生成 32B 随机密钥，0600）；`import_sync` 同时兼容明文 `*.jsonl` 与密文 `*.jsonl.enc`。换机/多机需先拷贝同一份 `sync.key`（或用同一 `PB_SYNC_KEY`）；`PB_SYNC_ENCRYPT=0` 可显式关闭加密（仅限本机临时调试）。加密后数据不可压缩，大仓库推送若遇 HTTP 400 请在 sync-repo 执行 `git config http.postBuffer 104857600`。
 4. **自动定时同步**：需要全自动多机同步时，可在 `prepare.py` 中参照 `sync` 服务增加一个每 10 分钟执行 `brain.py git-sync` 的 `launchd` 任务。
 5. **跨平台服务包装**：`brain.py` / `consolidate.py` / `mcp_server.py` 均为纯跨平台 Python；若需支持 Linux / Windows 原生自启，只需将 `prepare.py` 拆出 `systemd --user` unit 或 Windows Task Scheduler 生成器即可。
 

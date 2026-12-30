@@ -53,7 +53,7 @@
 5. **安全备份、隐私物理擦除与多 Mac / GitHub 私有库同步**  
    - 在线热备与校验恢复：`brain.py backup [目录]` / `brain.py restore-backup <快照目录>`  
    - 物理彻底擦除敏感记录：`brain.py purge <--match 词 | --session ID | 事件ID> --yes`  
-   - 多端 / GitHub 私有库增量幂等同步：将 `~/Library/Application Support/PersonalBrain/v01/sync-repo` `git init` 并绑定私有 GitHub 远端后，运行 `brain.py git-sync`（绝不同步 SQLite 二进制，仅同步脱敏 JSONL 与 `oplog` 分片）。
+   - 多端 / GitHub 私有库增量幂等同步：将 `~/Library/Application Support/PersonalBrain/v01/sync-repo` `git init` 并绑定私有 GitHub 远端后，运行 `brain.py git-sync`（绝不同步 SQLite 二进制；分片默认 **AES-256-GCM 端到端加密** `.jsonl.enc`，密钥在本机 `v01/sync.key` 或环境变量 `PB_SYNC_KEY`，不入库；换机前先拷贝 `sync.key`，否则新机无法解密旧分片）。
 6. **可选云端混合大模型深度整理**  
    - 默认纯本地运行；如需启用混合云端大模型提炼（仅发送经 `clean()` 脱敏且非 `[private]` 的片段），新建 `~/Library/Application Support/PersonalBrain/v01/llm.conf`：  
      `{"enabled": true, "api_base": "https://api.xxx/v1", "api_key": "...", "model": "..."}`。

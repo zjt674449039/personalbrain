@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local-only long-term memory shared by AI clients. Hooks never read the client's transcript."""
-import argparse, contextlib, datetime, hashlib, json, os, re, shutil, sqlite3, sys, time, uuid
+import argparse, base64, contextlib, datetime, hashlib, json, os, re, shutil, sqlite3, sys, time, uuid
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -654,9 +654,79 @@ def restore_backup(snap):
         n += 1
     return {'restored': n}
 
-def export_sync(sync_dir):
+def _b64e(b): return base64.urlsafe_b64encode(b).decode('ascii')
+def _b64d(s): return base64.urlsafe_b64decode(s.encode('ascii'))
+
+
+def load_sync_key(create=False):
+    """32-byte sync key: env PB_SYNC_KEY (base64) > HOME/sync.key. Generated on first encrypted export."""
+    env = os.getenv('PB_SYNC_KEY')
+    if env:
+        k = _b64d(env.strip())
+        if len(k) != 32: raise ValueError('PB_SYNC_KEY must be 32 bytes urlsafe-base64')
+        return k
+    p = HOME / 'sync.key'
+    if p.exists():
+        k = _b64d(p.read_text(encoding='utf-8').strip())
+        if len(k) != 32: raise ValueError('invalid sync.key (need 32 bytes urlsafe-base64): ' + str(p))
+        return k
+    if not create:
+        return None
+    k = os.urandom(32)
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    p.write_text(_b64e(k) + '\n', encoding='utf-8')
+    os.chmod(p, 0o600)
+    return k
+
+
+ENC_MAGIC = b'PBSYNC01\n'
+ENC_AAD = b'PersonalBrain sync shard v1'
+
+
+def _aesgcm():
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        return AESGCM
+    except Exception as exc:  # pragma: no cover
+        raise RuntimeError('encrypted sync requires the "cryptography" package') from exc
+
+
+def encrypt_shard(data, key):
+    """AES-256-GCM encrypt shard text -> bytes (magic || nonce(12) || ciphertext+tag)."""
+    nonce = os.urandom(12)
+    ct = _aesgcm()(key).encrypt(nonce, data.encode('utf-8'), ENC_AAD)
+    return ENC_MAGIC + nonce + ct
+
+
+def decrypt_shard(blob, key):
+    if not blob.startswith(ENC_MAGIC):
+        raise ValueError('not a PBSYNC01 encrypted shard')
+    off = len(ENC_MAGIC)
+    nonce, ct = blob[off:off + 12], blob[off + 12:]
+    return _aesgcm()(key).decrypt(nonce, ct, ENC_AAD).decode('utf-8')
+
+
+def _encrypt_enabled(encrypt):
+    if encrypt is None:
+        return os.getenv('PB_SYNC_ENCRYPT', '1') != '0'
+    return bool(encrypt)
+
+
+def _read_shard_lines(shard, key):
+    """Read plaintext or encrypted (PBSYNC01) shard -> list of non-empty text lines."""
+    if shard.name.endswith('.enc'):
+        if key is None:
+            raise RuntimeError('encrypted shard %s found but no sync key; set PB_SYNC_KEY or restore sync.key' % shard.name)
+        data = decrypt_shard(shard.read_bytes(), key)
+        return [ln for ln in data.splitlines() if ln.strip()]
+    return [ln for ln in shard.read_text(encoding='utf-8').splitlines() if ln.strip()]
+
+
+def export_sync(sync_dir, encrypt=None):
     sync_dir = Path(sync_dir).expanduser().resolve(); sync_dir.mkdir(parents=True, exist_ok=True)
-    dev = device_id(); out = {'events': 0, 'ops': 0, 'shards': []}
+    encrypt = _encrypt_enabled(encrypt)
+    key = load_sync_key(create=True) if encrypt else None
+    dev = device_id(); out = {'events': 0, 'ops': 0, 'shards': [], 'encrypted': encrypt}
     for name in all_scopes():
         sdir = HOME / name
         with contextlib.closing(connect_named(name)) as db:
@@ -664,12 +734,14 @@ def export_sync(sync_dir):
             exported = set(json.loads(row['value'])) if row else set()
             new = [r for r in db.execute('SELECT * FROM events ORDER BY ts') if r['id'] not in exported]
             if new:
-                shard = sync_dir / name / ('events-%s-%s-%s.jsonl' % (dev, time.strftime('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:4]))
+                payload = ''.join(encode({k: r[k] for k in ('id','ts','agent','session','role','text','brief','weight','state','pinned','importance')}) + '\n' for r in new)
+                ext = '.jsonl.enc' if encrypt else '.jsonl'
+                shard = sync_dir / name / ('events-%s-%s-%s%s' % (dev, time.strftime('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:4], ext))
                 shard.parent.mkdir(parents=True, exist_ok=True)
-                with shard.open('w', encoding='utf-8') as f:
-                    for r in new:
-                        rec = {k: r[k] for k in ('id','ts','agent','session','role','text','brief','weight','state','pinned','importance')}
-                        f.write(encode(rec) + '\n')
+                if encrypt:
+                    shard.write_bytes(encrypt_shard(payload, key))
+                else:
+                    shard.write_text(payload, encoding='utf-8')
                 with db: db.execute("INSERT OR REPLACE INTO meta VALUES('exported_event_ids',?)", (json.dumps(sorted(exported | {r['id'] for r in new})),))
                 out['events'] += len(new); out['shards'].append(str(shard.relative_to(sync_dir)))
             opl = sdir / 'oplog.jsonl'
@@ -678,17 +750,29 @@ def export_sync(sync_dir):
                 row = db.execute("SELECT value FROM meta WHERE key='exported_oplog_lines'").fetchone()
                 done = int(row['value']) if row else 0
                 if len(lines) > done:
-                    shard = sync_dir / name / ('oplog-%s-%s-%s.jsonl' % (dev, time.strftime('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:4]))
+                    payload = '\n'.join(lines[done:]) + '\n'
+                    ext = '.jsonl.enc' if encrypt else '.jsonl'
+                    shard = sync_dir / name / ('oplog-%s-%s-%s%s' % (dev, time.strftime('%Y%m%d-%H%M%S'), uuid.uuid4().hex[:4], ext))
                     shard.parent.mkdir(parents=True, exist_ok=True)
-                    shard.write_text('\n'.join(lines[done:]) + '\n', encoding='utf-8')
+                    if encrypt:
+                        shard.write_bytes(encrypt_shard(payload, key))
+                    else:
+                        shard.write_text(payload, encoding='utf-8')
                     with db: db.execute("INSERT OR REPLACE INTO meta VALUES('exported_oplog_lines',?)", (str(len(lines)),))
                     out['ops'] += len(lines) - done; out['shards'].append(str(shard.relative_to(sync_dir)))
     return out
 
-def import_sync(sync_dir):
+def import_sync(sync_dir, decrypt=True):
+    """Import plaintext (*.jsonl) and/or encrypted (*.jsonl.enc) shards; idempotent per shard name."""
     sync_dir = Path(sync_dir).expanduser().resolve()
-    out = {'events': 0, 'ops': 0, 'scopes': []}
+    out = {'events': 0, 'ops': 0, 'scopes': [], 'errors': []}
     if not sync_dir.is_dir(): return out
+    key = None
+    if decrypt:
+        try:
+            key = load_sync_key(create=False)
+        except Exception as exc:
+            out['errors'].append('bad sync key: ' + str(exc))
     for sdir in sorted(sync_dir.iterdir()):
         if not sdir.is_dir(): continue
         name = sdir.name
@@ -697,11 +781,15 @@ def import_sync(sync_dir):
             row = db.execute("SELECT value FROM meta WHERE key='imported_shards'").fetchone()
             imported = set(json.loads(row['value'])) if row else set()
             local = HOME / name
-            for shard in sorted(sdir.glob('events-*.jsonl')):
+            for shard in sorted(list(sdir.glob('events-*.jsonl')) + list(sdir.glob('events-*.jsonl.enc'))):
                 if shard.name in imported: continue
+                try:
+                    lines = _read_shard_lines(shard, key)
+                except Exception as exc:
+                    out['errors'].append('%s/%s: %s' % (name, shard.name, exc))
+                    continue
                 n = 0
-                for ln in shard.read_text(encoding='utf-8').splitlines():
-                    if not ln.strip(): continue
+                for ln in lines:
                     try: rec = json.loads(ln)
                     except Exception: continue
                     eid = rec.get('id')
@@ -717,11 +805,15 @@ def import_sync(sync_dir):
                 dest = local / ('sync-' + shard.name)
                 if not dest.exists(): shutil.copy2(shard, dest)
                 imported.add(shard.name); out['events'] += n
-            for shard in sorted(sdir.glob('oplog-*.jsonl')):
+            for shard in sorted(list(sdir.glob('oplog-*.jsonl')) + list(sdir.glob('oplog-*.jsonl.enc'))):
                 if shard.name in imported: continue
+                try:
+                    lines = _read_shard_lines(shard, key)
+                except Exception as exc:
+                    out['errors'].append('%s/%s: %s' % (name, shard.name, exc))
+                    continue
                 n = 0
-                for ln in shard.read_text(encoding='utf-8').splitlines():
-                    if not ln.strip(): continue
+                for ln in lines:
                     try: rec = json.loads(ln)
                     except Exception: continue
                     apply_op(db, rec); n += 1
@@ -730,8 +822,9 @@ def import_sync(sync_dir):
         out['scopes'].append(name)
     return out
 
-def git_sync(sync_dir=None):
-    """Optional private GitHub repo sync: pull --rebase -> import_sync -> export_sync -> commit & push."""
+def git_sync(sync_dir=None, encrypt=None):
+    """Optional private GitHub repo sync: pull --rebase -> import_sync -> export_sync -> commit & push.
+    Shards are AES-256-GCM encrypted (E2EE) by default; key never leaves the machine (PB_SYNC_KEY or HOME/sync.key)."""
     import subprocess
     sync_dir = Path(sync_dir or os.getenv('PB_SYNC_DIR') or (HOME / 'sync-repo')).expanduser().resolve()
     sync_dir.mkdir(parents=True, exist_ok=True)
@@ -743,7 +836,7 @@ def git_sync(sync_dir=None):
         if has_remote and os.getenv('PB_GIT_OFFLINE') != '1':
             subprocess.run(['git', '-C', str(sync_dir), 'pull', '--rebase', '--autostash'], check=False, capture_output=True)
     imp = import_sync(sync_dir)
-    exp = export_sync(sync_dir)
+    exp = export_sync(sync_dir, encrypt=encrypt)
     committed = False; pushed = False
     if is_git:
         subprocess.run(['git', '-C', str(sync_dir), 'add', '.'], check=True, capture_output=True)
