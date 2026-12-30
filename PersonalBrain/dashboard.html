@@ -146,6 +146,21 @@
   .mini-row:hover{background:#fafafa}
   .mini-row .mr-t{color:#4b5563;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mini-row .mr-d{color:var(--muted);font-size:11px;white-space:nowrap}
+  .mindmap{width:100%;height:auto;display:block;max-height:470px}
+  .mind-node:hover circle{filter:brightness(1.08)}
+  .mind-legend{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:11px;color:var(--muted);margin-top:4px}
+  .mind-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+  .mind-legend .ml-note{margin-left:auto;color:#9ca3af}
+  .heat-wrap{margin-top:10px;border-top:1px solid #f0f1f3;padding-top:10px}
+  .heat-title{font-size:12px;color:var(--muted);margin-bottom:6px}
+  .heat-scroll{overflow-x:auto}
+  table.heat{border-collapse:collapse;width:100%;min-width:660px}
+  table.heat th{font-size:10px;color:var(--muted);font-weight:400;padding:0 2px 4px;text-align:center}
+  table.heat td{padding:2px 3px}
+  table.heat .hn{width:112px}
+  table.heat .heat-name{font-size:12px;color:#374151;white-space:nowrap;cursor:pointer;padding-right:10px !important;text-align:left}
+  table.heat .heat-name:hover{color:var(--accent);text-decoration:underline}
+  table.heat .hcell{display:inline-block;width:18px;height:16px;border-radius:3px;background:#f3f4f6;vertical-align:middle}
   @media (max-width:1000px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
   @media (max-width:620px){.services{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
@@ -199,7 +214,7 @@
     <div class="card" style="margin-bottom:14px">
       <div class="list-head">
         <h2>当前焦点（按主题簇）</h2>
-        <span class="hint" id="focus-hint">最近有更新的主题 · 点击卡片筛选该簇记忆</span>
+        <span class="hint" id="focus-hint">圆越大=张数越多 · 颜色越深=越近 · 点节点/簇名筛选 · 下方是 14 天主题时间线</span>
       </div>
       <div id="focus" class="focus-grid"></div>
     </div>
@@ -751,15 +766,57 @@ function setScope(v){
 function renderFocus(){
   if (!current) return;
   const st = current.stats || {};
-  const cl = (current.clusters || []).filter(c => c.count > 0 && c.name !== '常规记忆' && c.name !== '未分簇');
-  const focus = cl.slice().sort((a, b) => (b.latest_ts || 0) - (a.latest_ts || 0)).slice(0, 8);
+  const allClusters = (current.clusters || []).filter(c => c.count > 0);
+  const focus = allClusters.filter(c => c.name !== '常规记忆' && c.name !== '未分簇')
+    .sort((a, b) => (b.latest_ts || 0) - (a.latest_ts || 0)).slice(0, 8);
   const el = $('#focus');
-  if (el) el.innerHTML = focus.length ? focus.map(c =>
-    `<div class="focus-card" data-focus-cluster="${esc(c.name)}" title="点击筛选该主题簇的记忆卡">
-      <div class="fc-top"><span class="fc-name">${esc(c.name)}</span><span class="fc-count">${c.count} 张</span></div>
-      <div class="fc-latest">${esc(c.latest_text || '（暂无摘要）')}</div>
-      <div class="fc-meta">最近更新 ${esc(c.latest_date || '—')} · 占活跃 ${Math.round(c.count / Math.max(1, st.memories_active || 1) * 100)}%</div>
-    </div>`).join('') : '<div class="empty">还没有记忆卡</div>';
+  const now = Date.now() / 1000;
+  const ageText = ts => { if (!ts) return '—'; const s = Math.max(0, now - ts); if (s < 3600) return Math.round(s / 60) + ' 分钟前'; if (s < 86400) return Math.round(s / 3600) + ' 小时前'; return Math.round(s / 86400) + ' 天前'; };
+  if (el) {
+    if (!focus.length) { el.innerHTML = '<div class="empty">还没有记忆卡</div>'; }
+    else {
+      const W = 940, H = 440, cx = 470, cy = 220;
+      const maxCount = Math.max(1, ...focus.map(c => c.count));
+      const n = focus.length;
+      const pos = focus.map((c, i) => {
+        const ang = -Math.PI / 2 + i * (2 * Math.PI / n);
+        return {c, x: cx + Math.cos(ang) * 300, y: cy + Math.sin(ang) * 165, r: 12 + 18 * Math.sqrt(c.count / maxCount)};
+      });
+      const colorOf = c => { const age = (now - (c.latest_ts || 0)) / 86400; if (age < 1) return '#4338ca'; if (age < 3) return '#6366f1'; if (age < 7) return '#818cf8'; if (age < 30) return '#a5b4fc'; return '#cbd5e1'; };
+      const parts = [];
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="50" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>`);
+      parts.push(`<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="15" font-weight="700" fill="#3730a3">我 · 心智</text>`);
+      parts.push(`<text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="10.5" fill="#6366f1">活跃 ${st.memories_active || 0} 张</text>`);
+      pos.forEach(p => { parts.push(`<line x1="${cx}" y1="${cy}" x2="${p.x.toFixed(1)}" y2="${p.y.toFixed(1)}" stroke="#c7d2fe" stroke-width="${(1 + 2.2 * Math.sqrt(p.c.count / maxCount)).toFixed(1)}"/>`); });
+      pos.forEach(p => {
+        const c = p.c, x = p.x, y = p.y, r = p.r;
+        const anchor = x >= cx ? 'start' : 'end';
+        const lx = x >= cx ? x + r + 8 : x - r - 8;
+        const nm = c.name.length > 10 ? c.name.slice(0, 10) + '…' : c.name;
+        const sub = ageText(c.latest_ts) + (c.latest_date ? ' · ' + c.latest_date : '');
+        parts.push(`<g class="mind-node" data-focus-cluster="${esc(c.name)}" style="cursor:pointer">`);
+        parts.push(`<title>${esc(c.name)} · ${c.count} 张&#10;最近更新：${esc(c.latest_date || '—')}（${esc(ageText(c.latest_ts))}）&#10;最新一条：${esc((c.latest_text || '').slice(0, 80))}</title>`);
+        parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${colorOf(c)}" fill-opacity="0.92"/>`);
+        parts.push(`<text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="${Math.max(10, Math.min(14, r * 0.55)).toFixed(0)}" font-weight="700" fill="#ffffff">${c.count}</text>`);
+        parts.push(`<text x="${lx.toFixed(1)}" y="${(y - 2).toFixed(1)}" text-anchor="${anchor}" font-size="12" font-weight="600" fill="#1f2937">${esc(nm)}</text>`);
+        parts.push(`<text x="${lx.toFixed(1)}" y="${(y + 13).toFixed(1)}" text-anchor="${anchor}" font-size="10.5" fill="#6b7280">${esc(sub)}</text>`);
+        parts.push('</g>');
+      });
+      let html = `<svg class="mindmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="当前焦点主题脑图">${parts.join('')}</svg>`;
+      html += `<div class="mind-legend"><span><i style="background:#4338ca"></i>今天</span><span><i style="background:#6366f1"></i>3 天内</span><span><i style="background:#818cf8"></i>7 天内</span><span><i style="background:#a5b4fc"></i>30 天内</span><span><i style="background:#cbd5e1"></i>更早</span><span class="ml-note">圆越大 = 张数越多 · 颜色越深 = 越近 · 点节点筛选该主题</span></div>`;
+      const days = [...Array(14).keys()].map(i => { const d = new Date(Date.now() - (13 - i) * 86400000); return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+      const rows = allClusters.slice().sort((a, b) => (b.latest_ts || 0) - (a.latest_ts || 0));
+      let heat = `<div class="heat-wrap"><div class="heat-title">主题时间线 · 近 14 天每日新增记忆卡</div><div class="heat-scroll"><table class="heat"><thead><tr><th class="hn"></th>${days.map((d, i) => `<th>${(i % 2 === 1 || i === 13) ? d : ''}</th>`).join('')}</tr></thead><tbody>`;
+      rows.forEach(c => {
+        const daily = c.daily || [];
+        const maxd = Math.max(1, ...daily);
+        heat += `<tr><td class="heat-name" data-focus-cluster="${esc(c.name)}" title="点击筛选 ${esc(c.name)}">${esc(c.name)}</td>` +
+          daily.map((v, i) => `<td><span class="hcell" style="background:rgba(79,70,229,${v ? (0.16 + 0.78 * v / maxd).toFixed(2) : 0})" title="${days[i]}：${v} 张"></span></td>`).join('') + '</tr>';
+      });
+      heat += '</tbody></table></div></div>';
+      el.innerHTML = html + heat;
+    }
+  }
   const mems = current.memories || [];
   const news = mems.filter(m => m.new_today && m.state === 'active').slice(0, 6);
   if ($('#newhint')) $('#newhint').textContent = `今日新卡 ${st.memories_today || 0} 张`;

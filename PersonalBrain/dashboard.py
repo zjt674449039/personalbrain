@@ -291,6 +291,7 @@ def _overview_all():
     recent, memories, cluster_counts, counts, mcounts, scope_rows, cluster_info = [], [], {}, {}, {}, {}, {}
     all_files = []
     today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    start14 = today0 - 13 * 86400
     for name in names:
         sdir = brain.HOME / name
         if not (sdir / 'events.db').exists():
@@ -330,13 +331,18 @@ def _overview_all():
                 wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
                 stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
                 stats['_wcnt'] += (wr['c'] or 0)
-                for r in db.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+                for r in db.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
                     cname = (r['cluster'] or '').strip() or '未分簇'
-                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
                     ci['count'] += 1
-                    if (r['ts'] or 0) > ci['latest_ts']:
-                        ci['latest_ts'] = r['ts'] or 0
+                    ts = r['ts'] or 0
+                    if ts > ci['latest_ts']:
+                        ci['latest_ts'] = ts
                         ci['latest_text'] = (r['text'] or '')[:160]
+                        ci['latest_id'] = r['id']
+                    di = int((ts - start14) // 86400)
+                    if 0 <= di < 14:
+                        ci['daily'][di] += 1
                 scope_rows[name] = {'events': db.execute('SELECT count(*) FROM events').fetchone()[0],
                                     'memories': db.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]}
                 for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
@@ -439,6 +445,7 @@ def overview(req=None):
             stats['archived'] = db.execute("SELECT count(*) FROM events WHERE state='archived'").fetchone()[0]
             stats['pending'] = db.execute("SELECT count(*) FROM events WHERE state='active' AND synced=0").fetchone()[0]
             today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+            start14 = today0 - 13 * 86400
             stats['today'] = db.execute('SELECT count(*) FROM events WHERE ts>=?', (today0,)).fetchone()[0]
             for r in db.execute('SELECT agent, count(*) c FROM events GROUP BY agent ORDER BY c DESC'):
                 stats['by_agent'][r['agent']] = r['c']
@@ -462,13 +469,18 @@ def overview(req=None):
             wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
             stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
             stats['_wcnt'] += (wr['c'] or 0)
-            for r in db.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+            for r in db.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
                 cname = (r['cluster'] or '').strip() or '未分簇'
-                ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
                 ci['count'] += 1
-                if (r['ts'] or 0) > ci['latest_ts']:
-                    ci['latest_ts'] = r['ts'] or 0
+                ts = r['ts'] or 0
+                if ts > ci['latest_ts']:
+                    ci['latest_ts'] = ts
                     ci['latest_text'] = (r['text'] or '')[:160]
+                    ci['latest_id'] = r['id']
+                di = int((ts - start14) // 86400)
+                if 0 <= di < 14:
+                    ci['daily'][di] += 1
             for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
                 item = dict(r)
                 item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
@@ -498,13 +510,18 @@ def overview(req=None):
             with contextlib.closing(brain.connect_named('global')) as gdb:
                 stats['global_memories_active'] = gdb.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]
                 global_events = gdb.execute("SELECT count(*) FROM events WHERE state='active'").fetchone()[0]
-                for r in gdb.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+                for r in gdb.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
                     cname = (r['cluster'] or '').strip() or '未分簇'
-                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
                     ci['count'] += 1
-                    if (r['ts'] or 0) > ci['latest_ts']:
-                        ci['latest_ts'] = r['ts'] or 0
+                    ts = r['ts'] or 0
+                    if ts > ci['latest_ts']:
+                        ci['latest_ts'] = ts
                         ci['latest_text'] = (r['text'] or '')[:160]
+                        ci['latest_id'] = r['id']
+                    di = int((ts - start14) // 86400)
+                    if 0 <= di < 14:
+                        ci['daily'][di] += 1
                 for r in gdb.execute("SELECT * FROM memories ORDER BY ts DESC LIMIT 20"):
                     item = dict(r)
                     item['scope'] = 'global'
