@@ -146,6 +146,15 @@
   .mini-row:hover{background:#fafafa}
   .mini-row .mr-t{color:#4b5563;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .mini-row .mr-d{color:var(--muted);font-size:11px;white-space:nowrap}
+  .mini-select{padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12px;color:var(--text)}
+  details.mg{margin-bottom:6px;border:1px solid #eef0f3;border-radius:10px;padding:2px 10px;background:#fff}
+  details.mg > summary{cursor:pointer;font-size:13px;font-weight:600;padding:7px 2px;color:#374151;list-style:none}
+  details.mg > summary::-webkit-details-marker{display:none}
+  details.mg > summary::before{content:'▸ ';color:#9ca3af}
+  details.mg[open] > summary::before{content:'▾ '}
+  .heat-btns{display:inline-flex;gap:4px;margin-left:10px}
+  .heat-btns .btn.mini{padding:2px 8px;font-size:11px}
+  .heat-btns .btn.on{background:var(--accent);color:#fff;border-color:transparent}
   .mindmap{width:100%;height:auto;display:block;touch-action:none;cursor:grab;user-select:none}
   .mindmap:active{cursor:grabbing}
   .gnode text{pointer-events:none}
@@ -215,10 +224,24 @@
       </div>
     </div>
 
+    <div class="card" id="mind-search-card" style="display:none;margin-bottom:14px">
+      <div class="list-head">
+        <h2 id="mind-search-title">搜索结果</h2>
+        <span class="hint" id="mind-search-hint"></span>
+        <button class="btn mini" id="mind-search-close">关闭结果</button>
+      </div>
+      <div id="mind-search-list"></div>
+    </div>
+
     <div class="card" style="margin-bottom:14px">
       <div class="list-head">
-        <h2>当前焦点（按主题簇）</h2>
-        <span class="hint" id="focus-hint">大圆=主题簇（数字=张数，色深=越近）· 小圆=记忆卡 · 可拖拽/滚轮缩放/拖空白平移 · 下方是 14 天主题时间线</span>
+        <h2>当前焦点 · 主题图谱</h2>
+        <span class="hint" id="focus-hint">大圆=主题簇（数字=张数，色深=越近）· 小圆=记忆卡（按簇色淡染，置顶带金边）· 可拖拽/滚轮缩放/拖空白平移 · 下方是主题时间线</span>
+        <select id="graph-mode" class="mini-select" title="图谱显示模式">
+          <option value="full">图谱：簇 + 记忆卡</option>
+          <option value="clusters">图谱：只看簇</option>
+        </select>
+        <button class="btn mini" id="btn-graph-relayout" title="换一个随机种子重新布局">↻ 重新布局</button>
         <button class="btn mini" id="btn-mind-full" title="弹窗放大查看脑图">⤢ 放大看</button>
       </div>
       <div id="focus"></div>
@@ -250,6 +273,14 @@
         <label><input type="checkbox" id="f-new"> 今日新卡（收件箱）</label>
         <label><input type="checkbox" id="f-never"> 只看从未召回</label>
         <label><input type="checkbox" id="f-uncat"> 只看未分簇</label>
+        <select id="f-flag" class="mini-select" title="质检红旗筛选">
+          <option value="">全部质量</option>
+          <option value="short">红旗：过短(&lt;12字)</option>
+          <option value="ack">红旗：回执/寒暄</option>
+          <option value="no_rationale">红旗：无理由</option>
+        </select>
+        <label><input type="checkbox" id="f-group"> 按簇分组</label>
+        <label><input type="checkbox" id="chk-all-page"> 全选本页</label>
         <span class="spacer"></span>
         <span class="hint" id="sel-count">已选 0 张</span>
         <button class="btn danger" id="btn-batch-archive" disabled>归档选中</button>
@@ -294,6 +325,13 @@
     </div>
     <div class="card" style="margin-bottom:14px">
       <div class="list-head">
+        <h2>记忆同步（Git 私有仓 · E2EE）</h2>
+        <button class="btn mini" id="btn-sync-run" title="立即执行 brain.py git-sync（导出加密分片并推送）">立即同步</button>
+      </div>
+      <div id="sync-info" class="hint">加载中…</div>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="list-head">
         <h2>原始记忆文件（JSONL）</h2>
         <span class="hint" id="files-hint">根目录 ~/Library/Application Support/PersonalBrain/v01/ · 点击文件名在新标签页查看原文</span>
       </div>
@@ -327,6 +365,7 @@ let current = null, searching = false, detailId = null, detailKind = 'event', de
 let activeCluster = '', onlyNew = false, onlyNever = false, onlyUncat = false, selected = new Set();
 let fAgent = '', fRole = '', lastList = null;
 let evPage = 0, memPage = 0, filePage = 0;
+let memFlag = '', memGroup = false, graphMode = 'full', graphSeed = 7, heatDays = 14, memData = null;
 let activeTab = (localStorage.getItem('pb_tab') || 'mind');
 function switchTab(name){
   activeTab = (name === 'ops') ? 'ops' : 'mind';
@@ -335,6 +374,7 @@ function switchTab(name){
   if (m) m.style.display = activeTab === 'mind' ? '' : 'none';
   if (o) o.style.display = activeTab === 'ops' ? '' : 'none';
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+  if (activeTab === 'ops' && typeof loadSync === 'function') loadSync();
 }
 const PAGE_EV = 20, PAGE_MEM = 12, PAGE_FILE = 10;
 if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
@@ -455,6 +495,24 @@ function renderPager(sec, page, totalPages, total, size){
     `<button class="btn mini" data-pg="${sec}" data-page="${page + 1}" ${page >= totalPages - 1 ? 'disabled' : ''}>下一页 ›</button>`;
 }
 
+function eventRowHtml(it){
+  const id = it.id;
+  const source = it.source || it.agent || '';
+  const date = it.date || '';
+  const layer = it.layer ? ` · 层级 ${it.layer === 'cards' ? '摘要' : '原文'}` : '';
+  const state = it.state === 'archived' ? '<span class="badge bad">已归档</span>' : '';
+  const synced = it.synced === 0 ? '<span class="badge warn">待同步</span>' : (it.synced === 1 ? '<span class="badge ok">已同步</span>' : '');
+  const scopeTag = it.scope_label ? `<span class="tag-chip">${esc(it.scope_label)}</span>` : '';
+  return `<div class="row-item" data-id="${esc(id)}">
+      <span class="tag ${esc(it.role)}">${it.role === 'user' ? '用户' : '助手'}</span>
+      <div class="row-main">
+        <div class="row-brief">${esc(it.brief || it.content || '')}</div>
+        <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${scopeTag}${state}</div>
+      </div>
+      <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span>${String(id).startsWith('m') ? '' : `<a class="raw-link" href="/raw/event/${esc(id)}" target="_blank" rel="noopener" title="在新标签页查看原始 JSONL 行">原始↗</a>`}</div>
+    </div>`;
+}
+
 function renderList(items, title, hint){
   $('#list-title').textContent = title;
   if (hint) $('#list-hint').textContent = hint;
@@ -468,23 +526,7 @@ function renderList(items, title, hint){
   $('#list-count').textContent = `筛选后 ${shownAll.length} / ${all.length} 条 · 第 ${evPage + 1}/${totalPages} 页`;
   renderPager('ev', evPage, totalPages, shownAll.length, PAGE_EV);
   if (!shownAll.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
-  $('#list').innerHTML = shown.map(it => {
-    const id = it.id;
-    const source = it.source || it.agent || '';
-    const date = it.date || '';
-    const layer = it.layer ? ` · 层级 ${it.layer === 'cards' ? '摘要' : '原文'}` : '';
-    const state = it.state === 'archived' ? '<span class="badge bad">已归档</span>' : '';
-    const synced = it.synced === 0 ? '<span class="badge warn">待同步</span>' : (it.synced === 1 ? '<span class="badge ok">已同步</span>' : '');
-    const scopeTag = it.scope_label ? `<span class="tag-chip">${esc(it.scope_label)}</span>` : '';
-    return `<div class="row-item" data-id="${esc(id)}">
-      <span class="tag ${esc(it.role)}">${it.role === 'user' ? '用户' : '助手'}</span>
-      <div class="row-main">
-        <div class="row-brief">${esc(it.brief || it.content || '')}</div>
-        <div class="row-meta"><span class="src ${srcClass(source)}">${esc(source)}</span><span>${esc(date)}${layer}</span>${scopeTag}${state}</div>
-      </div>
-      <div class="row-right">${synced}<span>${esc(id.slice(0, 8))}</span>${String(id).startsWith('m') ? '' : `<a class="raw-link" href="/raw/event/${esc(id)}" target="_blank" rel="noopener" title="在新标签页查看原始 JSONL 行">原始↗</a>`}</div>
-    </div>`;
-  }).join('');
+  $('#list').innerHTML = shown.map(eventRowHtml).join('');
 }
 
 const KIND = {decision:['决定','#ede9fe','#5b21b6'], preference:['偏好','#dbeafe','#1d4ed8'], fact:['事实','#dcfce7','#166534'], task:['任务','#ffedd5','#9a3412'], note:['笔记','#f3f4f6','#374151']};
@@ -518,48 +560,74 @@ function updateSelBar(){
   $('#btn-batch-clear').disabled = selected.size === 0;
   $('#btn-cluster-archive').style.display = activeCluster ? '' : 'none';
   if (activeCluster) {
-    const n = (current && current.memories || []).filter(m => (m.cluster || '') === activeCluster && m.state === 'active').length;
+    const cl = ((current && current.clusters) || []).find(c => c.name === activeCluster);
+    const n = cl ? cl.count : 0;
     $('#btn-cluster-archive').textContent = `归档本簇${activeCluster} (${n})`;
     $('#btn-cluster-archive').disabled = n === 0;
   }
 }
 
-function renderMemories(mems){
-  const all = mems || [];
-  const filtered = all.filter(memPass);
-  const active = all.filter(m => m.state === 'active').length;
-  $('#mem-hint').textContent = `活跃 ${active} · 置顶 ${all.filter(m => m.pinned).length} · 今日新卡 ${all.filter(m => m.new_today).length} · 点击条目看溯源`;
-  updateSelBar();
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_MEM));
-  if (memPage >= totalPages) memPage = totalPages - 1;
-  if (memPage < 0) memPage = 0;
-  renderPager('mem', memPage, totalPages, filtered.length, PAGE_MEM);
-  if (!filtered.length) { $('#memories').innerHTML = '<div class="empty">没有匹配的压缩记忆，整理 worker 会在有新事件后自动提炼</div>'; return; }
-  const pageRows = filtered.slice(memPage * PAGE_MEM, (memPage + 1) * PAGE_MEM);
-  $('#memories').innerHTML = pageRows.map(m => {
-    const k = KIND[m.kind] || KIND.note;
-    const stateBadge = m.state === 'superseded' ? '<span class="badge muted">历史版本</span>' : (m.state === 'archived' ? '<span class="badge bad">已归档</span>' : '');
-    const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : (m.scope_label ? `<span class="badge ok">${esc(m.scope_label)}</span>` : '');
-    const clusterBadge = m.cluster ? `<span class="tag-chip">${esc(m.cluster)}</span><span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="${esc(m.cluster)}" title="修改主题簇">✎</span>` : `<span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="" title="设置主题簇">＋簇</span>`;
-    const hitsBadge = (m.hits || 0) > 0 ? `<span>命中 ${m.hits}</span>` : '<span class="badge warn">未召回</span>';
-    const newBadge = m.new_today ? '<span class="badge ok">今日</span>' : '';
-    const rat = m.rationale ? `<div class="hint" style="margin-top:2px">理由：${esc(m.rationale)}</div>` : '';
-    const checked = selected.has(m.id) ? 'checked' : '';
-    return `<div class="row-item" data-mid="${esc(m.id)}">
+function memRowHtml(m){
+  const k = KIND[m.kind] || KIND.note;
+  const stateBadge = m.state === 'superseded' ? '<span class="badge muted">历史版本</span>' : (m.state === 'archived' ? '<span class="badge bad">已归档</span>' : '');
+  const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : (m.scope_label ? `<span class="badge ok">${esc(m.scope_label)}</span>` : '');
+  const clusterBadge = m.cluster ? `<span class="tag-chip">${esc(m.cluster)}</span><span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="${esc(m.cluster)}" title="修改主题簇">✎</span>` : `<span class="edit-cluster" data-editcluster="${esc(m.id)}" data-cur="" title="设置主题簇">＋簇</span>`;
+  const hitsBadge = (m.hits || 0) > 0 ? `<span>命中 ${m.hits}</span>` : '<span class="badge warn">未召回</span>';
+  const newBadge = m.new_today ? '<span class="badge ok">今日</span>' : '';
+  const rat = m.rationale ? `<div class="hint" style="margin-top:2px">理由：${esc(m.rationale)}</div>` : '';
+  const checked = selected.has(m.id) ? 'checked' : '';
+  return `<div class="row-item" data-mid="${esc(m.id)}">
       <input type="checkbox" class="msel" data-sel="${esc(m.id)}" ${checked} title="勾选后可批量归档">
       <span class="kind" style="background:${k[1]};color:${k[2]}">${k[0]}</span>
       <div class="row-main">
         <div class="row-brief">${esc(m.text)}</div>
         ${rat}
-        <div class="row-meta">${newBadge}${scopeBadge}${clusterBadge}${(m.version || 1) > 1 ? `<span>v${m.version}</span>` : ''}${(m.tags || []).map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}<span>${esc(m.date)}</span><span>来源 ${(m.sources || []).length} 条</span>${hitsBadge}${stateBadge}</div>
+        <div class="row-meta">${newBadge}${scopeBadge}${clusterBadge}${(m.version || 1) > 1 ? `<span>v${m.version}</span>` : ''}${(m.tags || []).map(t => `<span class="tag-chip">#${esc(t)}</span>`).join('')}<span>${esc(m.date || '')}</span><span>来源 ${(m.sources || []).length} 条</span>${hitsBadge}${stateBadge}</div>
       </div>
       <div class="row-right">
         <span class="pin-btn" data-pin="${m.pinned ? 'unpin' : 'pin'}" data-id="${esc(m.id)}" title="置顶 / 取消置顶"><span class="pin ${m.pinned ? 'on' : ''}">${m.pinned ? '★' : '☆'}</span></span>
         <span>${esc(m.id.slice(0, 8))}</span>
       </div>
     </div>`;
-  }).join('');
-  renderPager('mem', memPage, totalPages, filtered.length, PAGE_MEM);
+}
+
+function renderMemPage(){
+  const data = memData; if (!data) return;
+  updateSelBar();
+  const items = data.items || [];
+  const total = data.total || 0;
+  if (!items.length) { $('#memories').innerHTML = '<div class="empty">没有匹配的压缩记忆</div>'; renderPager('mem', 0, 1, 0, PAGE_MEM); return; }
+  if (data.group) {
+    const groups = {};
+    items.forEach(m => { const c = (m.cluster || '').trim() || '未分簇'; (groups[c] = groups[c] || []).push(m); });
+    const names = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length);
+    $('#memories').innerHTML = names.map(name => {
+      const open = (activeCluster === name || names.length === 1) ? 'open' : '';
+      return `<details class="mg" ${open}><summary>${esc(name)} <span class="hint">· ${groups[name].length} 张</span></summary>${groups[name].map(memRowHtml).join('')}</details>`;
+    }).join('');
+    $('#pager-mem').innerHTML = `<span class="hint">按簇分组 · 共 ${total} 张${total > items.length ? '（仅展示前 ' + items.length + ' 张）' : ''}</span>`;
+  } else {
+    $('#memories').innerHTML = items.map(memRowHtml).join('');
+    renderPager('mem', (data.page || 1) - 1, data.pages || 1, total, PAGE_MEM);
+  }
+}
+
+async function renderMemories(){
+  const p = new URLSearchParams();
+  p.set('page', String(memPage + 1)); p.set('size', String(PAGE_MEM));
+  if (activeCluster) p.set('cluster', activeCluster);
+  if (onlyNew) p.set('only_new', '1');
+  if (onlyNever) p.set('never', '1');
+  if (onlyUncat) p.set('uncat', '1');
+  if (memFlag) p.set('flag', memFlag);
+  if (memGroup) p.set('group', '1');
+  try {
+    const r = await fetch('/api/memories?' + p.toString(), {cache: 'no-store'});
+    if (!r.ok) return;
+    memData = await r.json();
+    if (!memGroup) memPage = (memData.page || 1) - 1;
+    renderMemPage();
+  } catch (e) {}
 }
 
 async function togglePin(id, action){
@@ -591,6 +659,7 @@ async function batchArchive(ids, label){
     const d = await r.json();
     toast('已归档 ' + (d.changed || 0) + ' 张');
     selected.clear();
+    const cap = $('#chk-all-page'); if (cap) cap.checked = false;
     await load();
     if (searching) doSearch();
   } catch (e) { toast('批量归档失败'); }
@@ -601,6 +670,7 @@ async function openMemory(id){
     const r = await fetch('/api/memory/' + encodeURIComponent(id), {cache: 'no-store'});
     if (!r.ok) throw new Error('not found');
     const d = await r.json();
+    const mb = $('#m-body'); mb.style.whiteSpace = ''; mb.style.background = ''; document.querySelector('.modal').classList.remove('wide');
     detailId = d.id; detailKind = 'memory'; detailPinned = d.pinned;
     const k = KIND[d.kind] || KIND.note;
     $('#m-title').textContent = (d.scope === 'global' ? '[全局] ' : '') + '压缩记忆 · ' + k[0] + ' · v' + (d.version || 1);
@@ -776,10 +846,14 @@ function graphClusterColor(ts){
   if (age < 1) return '#4338ca'; if (age < 3) return '#6366f1'; if (age < 7) return '#818cf8'; if (age < 30) return '#a5b4fc'; return '#cbd5e1';
 }
 
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
 function buildGraph(){
   if (!current) return null;
+  const rnd = mulberry32((graphSeed >>> 0) || 7);
+  const st = current.stats || {};
   const clusters = (current.clusters || []).filter(c => c.count > 0).slice(0, 10);
-  const mems = (current.memories || []).filter(m => m.state === 'active');
+  const fc = st.focus_cards || {};
   const W = 1120, H = 640;
   const nodes = [{id: 'me', kind: 'center', label: '我 · 心智', r: 30, x: 0, y: 0, vx: 0, vy: 0}];
   const edges = [];
@@ -787,17 +861,20 @@ function buildGraph(){
   clusters.forEach((c, i) => {
     const ang = -Math.PI / 2 + i * (2 * Math.PI / clusters.length);
     const rad = 170 + (i % 2) * 45;
-    const cn = {id: 'c:' + c.name, kind: 'cluster', label: c.name, count: c.count, latest_ts: c.latest_ts, latest_date: c.latest_date || '', latest_text: c.latest_text || '',
+    const col = graphClusterColor(c.latest_ts);
+    const cn = {id: 'c:' + c.name, kind: 'cluster', label: c.name, count: c.count, latest_ts: c.latest_ts, latest_date: c.latest_date || '', latest_text: c.latest_text || '', col,
                 r: 12 + 14 * Math.sqrt(c.count / maxCount),
-                x: Math.cos(ang) * rad + (Math.random() - 0.5) * 24, y: Math.sin(ang) * rad * 0.72 + (Math.random() - 0.5) * 24, vx: 0, vy: 0};
+                x: Math.cos(ang) * rad + (rnd() - 0.5) * 24, y: Math.sin(ang) * rad * 0.72 + (rnd() - 0.5) * 24, vx: 0, vy: 0};
     nodes.push(cn);
     edges.push({a: 'me', b: cn.id, w: Math.sqrt(c.count / maxCount)});
-    mems.filter(m => (((m.cluster || '').trim()) || '未分簇') === c.name).slice(0, 3).forEach(m => {
-      const mn = {id: 'm:' + m.id, kind: 'mem', label: (m.text || '').replace(/\s+/g, ' '), mid: m.id, cluster: c.name, r: 5.5,
-                  x: cn.x + (Math.random() - 0.5) * 70, y: cn.y + (Math.random() - 0.5) * 70, vx: 0, vy: 0};
-      nodes.push(mn);
-      edges.push({a: cn.id, b: mn.id, w: 0.35});
-    });
+    if (graphMode === 'full') {
+      (fc[c.name] || []).slice(0, 3).forEach(card => {
+        const mn = {id: 'm:' + card.id, kind: 'mem', label: (card.text || '').replace(/\s+/g, ' '), mid: card.id, cluster: c.name, pinned: !!card.pinned, col, r: 5.5,
+                    x: cn.x + (rnd() - 0.5) * 70, y: cn.y + (rnd() - 0.5) * 70, vx: 0, vy: 0};
+        nodes.push(mn);
+        edges.push({a: cn.id, b: mn.id, w: 0.35});
+      });
+    }
   });
   const idx = {}; nodes.forEach(n => { idx[n.id] = n; });
   const K_REP = 2400;
@@ -806,7 +883,7 @@ function buildGraph(){
     for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
       const a = nodes[i], b = nodes[j];
       let dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
-      if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+      if (d2 < 1) { dx = rnd() - 0.5; dy = rnd() - 0.5; d2 = 1; }
       const d = Math.sqrt(d2), f = K_REP / d2, ux = dx / d, uy = dy / d;
       fx[a.id] += ux * f; fy[a.id] += uy * f; fx[b.id] -= ux * f; fy[b.id] -= uy * f;
     }
@@ -824,12 +901,11 @@ function buildGraph(){
       n.x += n.vx; n.y += n.vy;
     });
   }
-  // fit into viewBox (keep label margins)
   let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
   nodes.forEach(n => {
     const padx = n.kind === 'cluster' ? 78 : 46, pady = n.kind === 'cluster' ? 26 : 16;
     minx = Math.min(minx, n.x - n.r - padx); maxx = Math.max(maxx, n.x + n.r + padx);
-    miny = Math.min(miny, n.y - n.r - pady); maxy = Math.max(maxy, n.y + n.r + pady + (n.kind === 'cluster' ? 12 : 8));
+    miny = Math.min(miny, n.y - n.r - pady); maxy = Math.max(maxy, n.y + n.r + pady + (n.kind === 'cluster' ? 14 : 10));
   });
   const scale = Math.min((W - 20) / ((maxx - minx) || 1), (H - 20) / ((maxy - miny) || 1), 1.9);
   const ox = (W - (maxx + minx) * scale) / 2, oy = (H - (maxy + miny) * scale) / 2;
@@ -853,13 +929,15 @@ function drawGraph(){
       const nm = n.label.length > 9 ? n.label.slice(0, 9) + '…' : n.label;
       const fs = Math.max(11, Math.min(17, n.r * 0.42)).toFixed(0);
       objs.push(`<g class="gnode" data-focus-cluster="${esc(n.label)}" style="cursor:pointer"><title>${esc(n.label)} · ${n.count} 张&#10;最近 ${esc(n.latest_date || '—')}&#10;${esc((n.latest_text || '').slice(0, 70))}</title>` +
-        `<circle cx="${x}" cy="${y}" r="${r}" fill="${graphClusterColor(n.latest_ts)}" fill-opacity="0.92" stroke="#ffffff" stroke-width="1.5"/>` +
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="${n.col}" fill-opacity="0.92" stroke="#ffffff" stroke-width="1.5"/>` +
         `<text x="${x}" y="${(n.y + 4).toFixed(1)}" text-anchor="middle" font-size="${Math.max(12, Math.min(18, n.r * 0.5)).toFixed(0)}" font-weight="700" fill="#ffffff">${n.count}</text>` +
         `<text x="${x}" y="${(n.y + n.r + 15).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#1f2937">${esc(nm)}</text></g>`);
     } else {
       const nm = n.label.length > 13 ? n.label.slice(0, 13) + '…' : n.label;
-      objs.push(`<g class="gnode" data-gmem="${esc(n.mid)}" style="cursor:pointer"><title>${esc(n.label)}</title>` +
-        `<circle cx="${x}" cy="${y}" r="${r}" fill="#94a3b8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"/>` +
+      const stroke = n.pinned ? '#f59e0b' : '#ffffff';
+      const sw = n.pinned ? '2' : '1';
+      objs.push(`<g class="gnode" data-gmem="${esc(n.mid)}" style="cursor:pointer"><title>${esc(n.cluster || '')}${n.pinned ? ' · 置顶' : ''}&#10;${esc(n.label)}</title>` +
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="${n.col}" fill-opacity="0.55" stroke="${stroke}" stroke-width="${sw}"/>` +
         `<text x="${x}" y="${(n.y + n.r + 11).toFixed(1)}" text-anchor="middle" font-size="10" fill="#6b7280">${esc(nm)}</text></g>`);
     }
   });
@@ -920,7 +998,9 @@ function renderFocus(){
   const now = Date.now() / 1000;
   const ageText = ts => { if (!ts) return '—'; const s = Math.max(0, now - ts); if (s < 3600) return Math.round(s / 60) + ' 分钟前'; if (s < 86400) return Math.round(s / 3600) + ' 小时前'; return Math.round(s / 86400) + ' 天前'; };
   if (el) {
-    const sig = JSON.stringify([allClusters.map(c => [c.name, c.count, c.latest_ts]), (current.memories || []).filter(m => m.state === 'active').slice(0, 90).map(m => m.id), allClusters.map(c => c.daily || [])]);
+    const fcs = st.focus_cards || {};
+    const sig = JSON.stringify([allClusters.map(c => [c.name, c.count, c.latest_ts, (c.daily || []).slice(-heatDays)]),
+      Object.keys(fcs).map(k => [k, (fcs[k] || []).map(x => x.id + (x.pinned ? '!' : ''))]), heatDays, graphMode, graphSeed]);
     if (!document.querySelector('#focus svg.mindmap') || sig !== graphSig) {
       graphSig = sig;
       graphState = buildGraph();
@@ -937,12 +1017,14 @@ function renderFocus(){
       lg.className = 'mind-legend';
       lg.innerHTML = `<span><i style="background:#4338ca"></i>今天</span><span><i style="background:#6366f1"></i>3 天内</span><span><i style="background:#818cf8"></i>7 天内</span><span><i style="background:#a5b4fc"></i>30 天内</span><span><i style="background:#cbd5e1"></i>更早</span><span><i style="background:#94a3b8;border-radius:50%"></i>记忆卡</span><span class="ml-note">大圆=主题簇（数字=张数，颜色=新鲜度） · 小圆=记忆卡 · 拖节点/滚轮缩放/拖空白平移 · 点簇筛选、点卡看详情</span>`;
       el.appendChild(lg);
-      // heat timeline
-      const days = [...Array(14).keys()].map(i => { const d = new Date(Date.now() - (13 - i) * 86400000); return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+      // heat timeline (7/14/30 days)
+      const daysAll = [...Array(30).keys()].map(i => { const d = new Date(Date.now() - (29 - i) * 86400000); return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
+      const days = daysAll.slice(-heatDays);
       const rows = allClusters.slice().sort((a, b) => (b.latest_ts || 0) - (a.latest_ts || 0));
-      let heat = `<div class="heat-wrap"><div class="heat-title">主题时间线 · 近 14 天每日新增记忆卡</div><div class="heat-scroll"><table class="heat"><thead><tr><th class="hn"></th>${days.map((d, i) => `<th>${(i % 2 === 1 || i === 13) ? d : ''}</th>`).join('')}</tr></thead><tbody>`;
+      const btns = [7, 14, 30].map(n => `<button class="btn mini ${heatDays === n ? 'on' : ''}" data-heat="${n}">${n} 天</button>`).join('');
+      let heat = `<div class="heat-wrap"><div class="heat-title">主题时间线 · 近 ${heatDays} 天每日新增记忆卡 <span class="heat-btns">${btns}</span></div><div class="heat-scroll"><table class="heat"><thead><tr><th class="hn"></th>${days.map((d, i) => `<th>${(i % 2 === 1 || i === days.length - 1) ? d : ''}</th>`).join('')}</tr></thead><tbody>`;
       rows.forEach(c => {
-        const daily = c.daily || [];
+        const daily = (c.daily || []).slice(-heatDays);
         const maxd = Math.max(1, ...daily);
         heat += `<tr><td class="heat-name" data-focus-cluster="${esc(c.name)}" title="点击筛选 ${esc(c.name)}">${esc(c.name)}</td>` +
           daily.map((v, i) => `<td><span class="hcell" style="background:rgba(79,70,229,${v ? (0.16 + 0.78 * v / maxd).toFixed(2) : 0})" title="${days[i]}：${v} 张"></span></td>`).join('') + '</tr>';
@@ -955,7 +1037,7 @@ function renderFocus(){
   const news = mems.filter(m => m.new_today && m.state === 'active').slice(0, 6);
   if ($('#newhint')) $('#newhint').textContent = `今日新卡 ${st.memories_today || 0} 张`;
   if ($('#recent-new')) $('#recent-new').innerHTML = news.length ? news.map(m => `<div class="mini-row" data-mid="${esc(m.id)}" title="点击查看该记忆卡"><span class="mr-t">${esc(m.text)}</span><span class="mr-d">${esc(m.cluster || '未分簇')}</span></div>`).join('') : '<div class="empty" style="padding:10px">今天还没有新卡</div>';
-  const sups = mems.filter(m => m.state === 'superseded').sort((a, b) => (b.updated || b.ts || 0) - (a.updated || a.ts || 0)).slice(0, 6);
+  const sups = (Array.isArray(st.recent_superseded) && st.recent_superseded.length ? st.recent_superseded : mems.filter(m => m.state === 'superseded')).slice(0, 6);
   if ($('#suphint')) $('#suphint').textContent = `历史版本 ${st.memories_superseded || 0} 张`;
   if ($('#recent-sup')) $('#recent-sup').innerHTML = sups.length ? sups.map(m => `<div class="mini-row" data-mid="${esc(m.id)}" title="点击查看旧版本"><span class="mr-t">${esc(m.text)}</span><span class="mr-d">${esc(m.date || '')}</span></div>`).join('') : '<div class="empty" style="padding:10px">暂无改判记录</div>';
   const chips = [
@@ -963,7 +1045,40 @@ function renderFocus(){
     ['never', `从未召回 ${st.memories_never_hit || 0} 张`, ''],
     ['new', `今日待审 ${st.memories_today || 0} 张`, ''],
   ];
-  if ($('#pending-chips')) $('#pending-chips').innerHTML = chips.map(([act, label, cls]) => `<span class="chip clickable ${cls}" data-stat-kind="filter" data-stat-act="${act}" title="点击筛选记忆卡">${esc(label)}</span>`).join('');
+  if ($('#pending-chips')) {
+    const flagChips = `<span class="chip clickable" data-flag-filter="short" title="筛选过短(&lt;12字)的记忆卡">过短 ${st.quality_short || 0}</span>` +
+      `<span class="chip clickable" data-flag-filter="ack" title="筛选回执/寒暄类记忆卡">回执类 ${st.quality_ack || 0}</span>` +
+      `<span class="chip clickable" data-flag-filter="no_rationale" title="筛选没有写理由的记忆卡">无理由 ${st.quality_no_rationale || 0}</span>`;
+    $('#pending-chips').innerHTML = chips.map(([act, label, cls]) => `<span class="chip clickable ${cls}" data-stat-kind="filter" data-stat-act="${act}" title="点击筛选记忆卡">${esc(label)}</span>`).join('') + flagChips;
+  }
+}
+
+async function loadSync(){
+  try {
+    const r = await fetch('/api/sync/status', {cache: 'no-store'});
+    if (!r.ok) return;
+    const s = await r.json();
+    const el = $('#sync-info'); if (!el) return;
+    el.innerHTML = `<div style="line-height:1.9">仓库：<code>${esc(s.dir)}</code>${s.is_git ? '' : '（未初始化）'}<br>远端：${esc(s.remote || '—')}<br>最近同步提交：${esc(s.last_time || '—')} ${s.last_commit ? '· ' + esc(s.last_commit) : ''}<br>待导出事件：<b>${s.pending}</b> 条 · 密钥 sync.key：${s.key ? '已存在' : '缺失'} · 分片加密：AES-256-GCM</div>`;
+  } catch (e) {}
+}
+
+async function runSync(){
+  const btn = $('#btn-sync-run');
+  if (btn) { btn.disabled = true; btn.textContent = '同步中…'; }
+  try {
+    const r = await fetch('/api/sync/run', {method: 'POST'});
+    const d = await r.json();
+    if (d.ok) {
+      const exp = (d.result && d.result.exported && d.result.exported.events) || 0;
+      const imp = (d.result && d.result.imported && d.result.imported.events) || 0;
+      toast(`同步完成：导出 ${exp} 条 · 导入 ${imp} 条` + (d.result && d.result.committed ? ' · 已提交' : '') + (d.result && d.result.pushed ? ' · 已推送' : ''));
+    } else {
+      toast('同步失败：' + (d.error || 'unknown'));
+    }
+    await loadSync();
+  } catch (e) { toast('同步请求失败（网络？）'); }
+  if (btn) { btn.disabled = false; btn.textContent = '立即同步'; }
 }
 
 function openMindmap(){
@@ -1032,7 +1147,8 @@ async function load(){
     renderDist(d.stats.by_agent, d.stats.by_role, d.stats.by_scope);
     populateAgentFilter(d.stats.by_agent);
     renderClusters(d.clusters);
-    renderMemories(d.memories);
+    $('#mem-hint').textContent = `活跃 ${d.stats.memories_active || 0} · 今日新卡 ${d.stats.memories_today || 0} · 红旗：过短 ${d.stats.quality_short || 0} / 回执 ${d.stats.quality_ack || 0} / 无理由 ${d.stats.quality_no_rationale || 0}`;
+    renderMemories();
     renderFiles(d.files);
     renderFocus();
     if (!searching) renderList(d.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
@@ -1048,18 +1164,30 @@ async function doSearch(){
   evPage = 0;
   $('#btn-clear').style.display = '';
   if ($('#btn-clear2')) $('#btn-clear2').style.display = '';
-  switchTab('ops');
   try {
     const r = await fetch('/api/search?q=' + encodeURIComponent(q), {cache: 'no-store'});
     const d = await r.json();
     const semantic = (d.semantic_ids || []).length;
-    renderList(d.hits || [], '搜索：' + q, `命中 ${(d.hits || []).length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引'));
+    const hits = d.hits || [];
+    if (activeTab === 'mind') {
+      const card = $('#mind-search-card');
+      if (card) {
+        card.style.display = '';
+        $('#mind-search-title').textContent = '搜索：' + q;
+        $('#mind-search-hint').textContent = `命中 ${hits.length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引');
+        $('#mind-search-list').innerHTML = hits.length ? hits.map(eventRowHtml).join('') : '<div class="empty">没有命中</div>';
+      }
+    } else {
+      renderList(hits, '搜索：' + q, `命中 ${hits.length} 条` + (semantic ? ` · 语义命中 ${semantic} 条` : ' · 未命中语义索引'));
+    }
   } catch (e) { toast('搜索失败'); }
 }
 function clearSearch(){
   searching = false;
   evPage = 0;
   if ($('#btn-clear2')) $('#btn-clear2').style.display = 'none';
+  const mc = $('#mind-search-card'); if (mc) mc.style.display = 'none';
+  const ml = $('#mind-search-list'); if (ml) ml.innerHTML = '';
   $('#q').value = '';
   $('#btn-clear').style.display = 'none';
   if (lastList && current) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
@@ -1071,6 +1199,7 @@ async function openDetail(id){
     const r = await fetch('/api/event/' + encodeURIComponent(id), {cache: 'no-store'});
     if (!r.ok) throw new Error('not found');
     const d = await r.json();
+    const mb = $('#m-body'); mb.style.whiteSpace = ''; mb.style.background = ''; document.querySelector('.modal').classList.remove('wide');
     $('#m-title').textContent = (d.agent || '') + ' · ' + (d.role === 'user' ? '用户' : '助手');
     $('#m-meta').textContent = `${d.date} · ${d.state === 'archived' ? '已归档' : '活跃'} · ${d.synced ? '已同步' : '待同步'} · 权重 ${d.weight} · ${d.id}`;
     $('#m-body').textContent = d.text || '';
@@ -1130,7 +1259,19 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(
 
 $('#f-new').addEventListener('change', e => { onlyNew = e.target.checked; memPage = 0; renderMemories(current.memories); });
 $('#f-never').addEventListener('change', e => { onlyNever = e.target.checked; memPage = 0; renderMemories(current.memories); });
-$('#f-uncat').addEventListener('change', e => { onlyUncat = e.target.checked; memPage = 0; renderMemories(current.memories); });
+$('#f-uncat').addEventListener('change', e => { onlyUncat = e.target.checked; memPage = 0; renderMemories(); });
+$('#f-flag').addEventListener('change', e => { memFlag = e.target.value; memPage = 0; renderMemories(); });
+$('#f-group').addEventListener('change', e => { memGroup = e.target.checked; memPage = 0; renderMemories(); });
+$('#chk-all-page').addEventListener('change', e => {
+  const items = (memData && memData.items) || [];
+  if (e.target.checked) items.forEach(m => selected.add(m.id));
+  else items.forEach(m => selected.delete(m.id));
+  renderMemPage();
+});
+$('#graph-mode').addEventListener('change', e => { graphMode = e.target.value === 'clusters' ? 'clusters' : 'full'; graphSig = ''; renderFocus(); });
+$('#btn-graph-relayout').addEventListener('click', () => { graphSeed = Math.floor(Math.random() * 1000000) + 7; graphSig = ''; renderFocus(); });
+$('#mind-search-close').addEventListener('click', clearSearch);
+$('#btn-sync-run').addEventListener('click', runSync);
 $('#f-agent').addEventListener('change', e => { fAgent = e.target.value; evPage = 0; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
 $('#f-role').addEventListener('change', e => { fRole = e.target.value; evPage = 0; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
 $('#btn-batch-archive').addEventListener('click', () => batchArchive([...selected], '选中'));
@@ -1153,6 +1294,10 @@ document.addEventListener('click', e => {
   if (e.target.closest('.raw-link')) return;
   const gmEl = e.target.closest('[data-gmem]');
   if (gmEl) { openMemory(gmEl.dataset.gmem); return; }
+  const hbEl = e.target.closest('[data-heat]');
+  if (hbEl) { heatDays = Number(hbEl.dataset.heat) || 14; graphSig = ''; renderFocus(); return; }
+  const ffEl = e.target.closest('[data-flag-filter]');
+  if (ffEl) { memFlag = ffEl.dataset.flagFilter || ''; memPage = 0; const fsel = $('#f-flag'); if (fsel) fsel.value = memFlag; renderMemories(); const mel = $('#memories'); if (mel) mel.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }
   const pgEl = e.target.closest('[data-pg]');
   if (pgEl) {
     if (pgEl.disabled) return;

@@ -8,6 +8,7 @@ import brain
 BASE = Path(__file__).resolve().parent
 app = FastAPI(title='PersonalBrain Dashboard')
 ALL_SCOPE = '__all__'
+_ACK_RE = re.compile(r'^(收到|好的|好|明白|继续|ok|已记录|已归档|已删除|请继续|已处理|测试[，,。.]?\s*$)')
 
 SERVICES = [
     ('ollama', 'Ollama 本地模型', 11434, 'bge-m3 · qwen2.5:3b'),
@@ -271,6 +272,14 @@ def _finish_stats(stats, scope_names):
     return stats
 
 
+def _finalize_focus_stats(stats, focus_cards, superseded):
+    stats['focus_cards'] = focus_cards
+    rows = sorted(superseded, key=lambda x: x.get('updated') or 0, reverse=True)[:10]
+    for r in rows:
+        r['date'] = datetime.datetime.fromtimestamp(r.get('updated') or r.get('ts') or 0).strftime('%m-%d %H:%M')
+    stats['recent_superseded'] = rows
+
+
 def _clusters_from_info(cluster_info):
     items = sorted(cluster_info.values(), key=lambda x: (-x['count'], -(x.get('latest_ts') or 0)))
     for c in items:
@@ -286,12 +295,14 @@ def _overview_all():
              'daily': [], 'daily_memories': [], 'by_scope': [], 'jsonl_bytes': 0, 'jsonl_files': 0, 'last_event_ts': None,
              'memories_total': 0, 'memories_active': 0, 'memories_superseded': 0, 'memories_archived': 0,
              'memories_today': 0, 'memories_never_hit': 0, 'memories_orphan': 0, 'memories_uncat': 0,
+             'quality_short': 0, 'quality_ack': 0, 'quality_no_rationale': 0,
              '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
              'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
     recent, memories, cluster_counts, counts, mcounts, scope_rows, cluster_info = [], [], {}, {}, {}, {}, {}
+    focus_cards, superseded_list = {}, []
     all_files = []
     today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-    start14 = today0 - 13 * 86400
+    start30 = today0 - 29 * 86400
     for name in names:
         sdir = brain.HOME / name
         if not (sdir / 'events.db').exists():
@@ -331,18 +342,38 @@ def _overview_all():
                 wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
                 stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
                 stats['_wcnt'] += (wr['c'] or 0)
-                for r in db.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
+                for r in db.execute("SELECT id, cluster, text, ts, rationale FROM memories WHERE state='active'"):
                     cname = (r['cluster'] or '').strip() or '未分簇'
-                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 30})
                     ci['count'] += 1
                     ts = r['ts'] or 0
                     if ts > ci['latest_ts']:
                         ci['latest_ts'] = ts
                         ci['latest_text'] = (r['text'] or '')[:160]
                         ci['latest_id'] = r['id']
-                    di = int((ts - start14) // 86400)
-                    if 0 <= di < 14:
+                    di = int((ts - start30) // 86400)
+                    if 0 <= di < 30:
                         ci['daily'][di] += 1
+                    txt = (r['text'] or '').strip()
+                    if len(txt) < 12:
+                        stats['quality_short'] += 1
+                    if _ACK_RE.search(txt):
+                        stats['quality_ack'] += 1
+                    if not (r['rationale'] or '').strip():
+                        stats['quality_no_rationale'] += 1
+                fc = {}
+                for r in db.execute("SELECT id, text, cluster, pinned, hits, ts FROM memories WHERE state='active' ORDER BY pinned DESC, hits DESC, ts DESC"):
+                    cn = (r['cluster'] or '').strip() or '未分簇'
+                    lst = fc.setdefault(cn, [])
+                    if len(lst) < 3:
+                        lst.append({'id': r['id'], 'text': (r['text'] or '')[:160], 'pinned': bool(r['pinned']), 'hits': r['hits'] or 0, 'ts': r['ts'] or 0})
+                for cn, lst in fc.items():
+                    dest = focus_cards.setdefault(cn, [])
+                    dest.extend(lst)
+                    dest.sort(key=lambda x: (1 if x['pinned'] else 0, x.get('hits') or 0, x.get('ts') or 0), reverse=True)
+                    del dest[3:]
+                for r in db.execute("SELECT id, text, cluster, ts, updated FROM memories WHERE state='superseded' ORDER BY COALESCE(updated, ts) DESC LIMIT 10"):
+                    superseded_list.append({'id': r['id'], 'text': (r['text'] or '')[:160], 'cluster': r['cluster'] or '', 'ts': r['ts'] or 0, 'updated': r['updated'] or r['ts'] or 0})
                 scope_rows[name] = {'events': db.execute('SELECT count(*) FROM events').fetchone()[0],
                                     'memories': db.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]}
                 for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
@@ -388,6 +419,7 @@ def _overview_all():
     stats['by_scope'] = [{'name': _scope_label(n, labels), 'scope': n, 'events': v['events'], 'memories': v['memories']}
                          for n, v in sorted(scope_rows.items(), key=lambda kv: kv[1]['events'], reverse=True)]
     _finish_stats(stats, names)
+    _finalize_focus_stats(stats, focus_cards, superseded_list)
     memories.sort(key=lambda x: (1 if x.get('pinned') else 0, x.get('ts') or 0), reverse=True)
     recent.sort(key=lambda x: x.get('ts') or 0, reverse=True)
     services = []
@@ -430,12 +462,15 @@ def overview(req=None):
              'daily': [], 'daily_memories': [], 'by_scope': [], 'jsonl_bytes': 0, 'jsonl_files': 0, 'last_event_ts': None,
              'memories_total': 0, 'memories_active': 0, 'memories_superseded': 0, 'memories_archived': 0,
              'memories_today': 0, 'memories_never_hit': 0, 'memories_orphan': 0, 'memories_uncat': 0,
+             'quality_short': 0, 'quality_ack': 0, 'quality_no_rationale': 0,
              '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
              'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
     recent = []
     memories = []
     cluster_counts = {}
     cluster_info = {}
+    focus_cards = {}
+    superseded_list = []
     mcounts = {}
     global_events = 0
     try:
@@ -445,7 +480,7 @@ def overview(req=None):
             stats['archived'] = db.execute("SELECT count(*) FROM events WHERE state='archived'").fetchone()[0]
             stats['pending'] = db.execute("SELECT count(*) FROM events WHERE state='active' AND synced=0").fetchone()[0]
             today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-            start14 = today0 - 13 * 86400
+            start30 = today0 - 29 * 86400
             stats['today'] = db.execute('SELECT count(*) FROM events WHERE ts>=?', (today0,)).fetchone()[0]
             for r in db.execute('SELECT agent, count(*) c FROM events GROUP BY agent ORDER BY c DESC'):
                 stats['by_agent'][r['agent']] = r['c']
@@ -469,18 +504,38 @@ def overview(req=None):
             wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
             stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
             stats['_wcnt'] += (wr['c'] or 0)
-            for r in db.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
+            for r in db.execute("SELECT id, cluster, text, ts, rationale FROM memories WHERE state='active'"):
                 cname = (r['cluster'] or '').strip() or '未分簇'
-                ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
+                ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 30})
                 ci['count'] += 1
                 ts = r['ts'] or 0
                 if ts > ci['latest_ts']:
                     ci['latest_ts'] = ts
                     ci['latest_text'] = (r['text'] or '')[:160]
                     ci['latest_id'] = r['id']
-                di = int((ts - start14) // 86400)
-                if 0 <= di < 14:
+                di = int((ts - start30) // 86400)
+                if 0 <= di < 30:
                     ci['daily'][di] += 1
+                txt = (r['text'] or '').strip()
+                if len(txt) < 12:
+                    stats['quality_short'] += 1
+                if _ACK_RE.search(txt):
+                    stats['quality_ack'] += 1
+                if not (r['rationale'] or '').strip():
+                    stats['quality_no_rationale'] += 1
+            fc = {}
+            for r in db.execute("SELECT id, text, cluster, pinned, hits, ts FROM memories WHERE state='active' ORDER BY pinned DESC, hits DESC, ts DESC"):
+                cn = (r['cluster'] or '').strip() or '未分簇'
+                lst = fc.setdefault(cn, [])
+                if len(lst) < 3:
+                    lst.append({'id': r['id'], 'text': (r['text'] or '')[:160], 'pinned': bool(r['pinned']), 'hits': r['hits'] or 0, 'ts': r['ts'] or 0})
+            for cn, lst in fc.items():
+                dest = focus_cards.setdefault(cn, [])
+                dest.extend(lst)
+                dest.sort(key=lambda x: (1 if x['pinned'] else 0, x.get('hits') or 0, x.get('ts') or 0), reverse=True)
+                del dest[3:]
+            for r in db.execute("SELECT id, text, cluster, ts, updated FROM memories WHERE state='superseded' ORDER BY COALESCE(updated, ts) DESC LIMIT 10"):
+                superseded_list.append({'id': r['id'], 'text': (r['text'] or '')[:160], 'cluster': r['cluster'] or '', 'ts': r['ts'] or 0, 'updated': r['updated'] or r['ts'] or 0})
             for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
                 item = dict(r)
                 item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
@@ -510,18 +565,36 @@ def overview(req=None):
             with contextlib.closing(brain.connect_named('global')) as gdb:
                 stats['global_memories_active'] = gdb.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]
                 global_events = gdb.execute("SELECT count(*) FROM events WHERE state='active'").fetchone()[0]
-                for r in gdb.execute("SELECT id, cluster, text, ts FROM memories WHERE state='active'"):
+                for r in gdb.execute("SELECT id, cluster, text, ts, rationale FROM memories WHERE state='active'"):
                     cname = (r['cluster'] or '').strip() or '未分簇'
-                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 14})
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': '', 'latest_id': '', 'daily': [0] * 30})
                     ci['count'] += 1
                     ts = r['ts'] or 0
                     if ts > ci['latest_ts']:
                         ci['latest_ts'] = ts
                         ci['latest_text'] = (r['text'] or '')[:160]
                         ci['latest_id'] = r['id']
-                    di = int((ts - start14) // 86400)
-                    if 0 <= di < 14:
+                    di = int((ts - start30) // 86400)
+                    if 0 <= di < 30:
                         ci['daily'][di] += 1
+                    txt = (r['text'] or '').strip()
+                    if len(txt) < 12:
+                        stats['quality_short'] += 1
+                    if _ACK_RE.search(txt):
+                        stats['quality_ack'] += 1
+                    if not (r['rationale'] or '').strip():
+                        stats['quality_no_rationale'] += 1
+                fc = {}
+                for r in gdb.execute("SELECT id, text, cluster, pinned, hits, ts FROM memories WHERE state='active' ORDER BY pinned DESC, hits DESC, ts DESC"):
+                    cn = (r['cluster'] or '').strip() or '未分簇'
+                    lst = fc.setdefault(cn, [])
+                    if len(lst) < 3:
+                        lst.append({'id': r['id'], 'text': (r['text'] or '')[:160], 'pinned': bool(r['pinned']), 'hits': r['hits'] or 0, 'ts': r['ts'] or 0})
+                for cn, lst in fc.items():
+                    dest = focus_cards.setdefault(cn, [])
+                    dest.extend(lst)
+                    dest.sort(key=lambda x: (1 if x['pinned'] else 0, x.get('hits') or 0, x.get('ts') or 0), reverse=True)
+                    del dest[3:]
                 for r in gdb.execute("SELECT * FROM memories ORDER BY ts DESC LIMIT 20"):
                     item = dict(r)
                     item['scope'] = 'global'
@@ -540,6 +613,7 @@ def overview(req=None):
         stats['by_scope'] = [{'name': _scope_label(sc, labels), 'scope': sc, 'events': stats['total'], 'memories': stats['memories_active']},
                              {'name': '全局', 'scope': 'global', 'events': global_events, 'memories': stats['global_memories_active']}]
         _finish_stats(stats, [sc] + (['global'] if (brain.HOME / 'global' / 'events.db').exists() else []))
+        _finalize_focus_stats(stats, focus_cards, superseded_list)
     except sqlite3.Error as exc:
         stats['error'] = str(exc)
 
@@ -826,7 +900,17 @@ def raw_event(req: Request, eid: str):
                     continue
             except Exception:
                 continue
-            head = '# file: %s\n# line: %d / %d\n# scope: %s\n\n' % (f, i, len(lines), sc)
+            head = '# file: %s\n# line: %d / %d\n# scope: %s\n' % (f, i, len(lines), sc)
+            try:
+                line_ts = json.loads(line).get('ts')
+                with contextlib.closing(brain.connect_named(sc)) as _db:
+                    _row = _db.execute('SELECT ts FROM events WHERE id=?', (eid,)).fetchone()
+                if _row and line_ts and abs((_row['ts'] or 0) - line_ts) > 60:
+                    head += '# note: 归档行 ts=%.0f 为写入时刻；看板/召回使用的原始时间已回填为 %.0f (%s)\n' % (
+                        line_ts, _row['ts'], datetime.datetime.fromtimestamp(_row['ts']).strftime('%Y-%m-%d %H:%M'))
+            except Exception:
+                pass
+            head += '\n'
             return PlainTextResponse(head + line + '\n', media_type='text/plain; charset=utf-8')
     with contextlib.closing(brain.connect_named(sc)) as db:
         r = db.execute('SELECT * FROM events WHERE id=?', (eid,)).fetchone()
@@ -898,3 +982,125 @@ def api_day(req: Request, day: str):
     memories.sort(key=lambda x: x['ts'])
     return JSONResponse({'date': d0.isoformat(), 'event_total': ev_total, 'memory_total': mem_total,
                          'events': events[:120], 'memories': memories[:80]})
+
+
+@app.get('/api/memories')
+def api_memories(req: Request, page: int = 1, size: int = 12, cluster: str = '', flag: str = '',
+                 only_new: int = 0, never: int = 0, uncat: int = 0, group: int = 0):
+    """Server-side paged / filtered memory-card list (active cards only)."""
+    check_auth(req)
+    labels = load_labels()
+    if _scope_choice(req) == ALL_SCOPE:
+        names = brain.all_scopes()
+    else:
+        _, sc, _ = _project_ctx(req)
+        names = [sc, 'global']
+    today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    all_items = []
+    for name in names:
+        if not (brain.HOME / name / 'events.db').exists():
+            continue
+        try:
+            with contextlib.closing(brain.connect_named(name)) as db:
+                for r in db.execute("SELECT * FROM memories WHERE state='active'"):
+                    item = dict(r)
+                    item['scope'] = 'global' if name == 'global' else 'project'
+                    item['scope_label'] = _scope_label(name, labels)
+                    try: item['tags'] = json.loads(r['tags'] or '[]')
+                    except Exception: item['tags'] = []
+                    try: item['sources'] = json.loads(r['sources'] or '[]')
+                    except Exception: item['sources'] = []
+                    item['pinned'] = bool(r['pinned'])
+                    item['new_today'] = (r['ts'] or 0) >= today0
+                    item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M') if r['ts'] else ''
+                    all_items.append(item)
+        except sqlite3.Error:
+            continue
+
+    def keep(m):
+        c = (m.get('cluster') or '').strip()
+        if cluster:
+            if cluster == '__uncat':
+                if c not in ('', '常规记忆'):
+                    return False
+            elif c != cluster:
+                return False
+        if uncat and c not in ('', '常规记忆'):
+            return False
+        if only_new and not m.get('new_today'):
+            return False
+        if never and (m.get('hits') or 0) > 0:
+            return False
+        if flag:
+            txt = (m.get('text') or '').strip()
+            if flag == 'short' and len(txt) >= 12:
+                return False
+            if flag == 'ack' and not _ACK_RE.search(txt):
+                return False
+            if flag == 'no_rationale' and (m.get('rationale') or '').strip():
+                return False
+        return True
+
+    items = [m for m in all_items if keep(m)]
+    items.sort(key=lambda m: (1 if m.get('pinned') else 0, m.get('ts') or 0), reverse=True)
+    total = len(items)
+    if group:
+        page = 1
+        pages = 1
+        items = items[:400]
+    else:
+        size = max(1, min(100, int(size or 12)))
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        items = items[(page - 1) * size: page * size]
+    return JSONResponse({'total': total, 'page': page, 'pages': pages, 'size': size,
+                         'group': bool(group), 'items': items})
+
+
+def _git_sync_status():
+    repo = brain.HOME / 'sync-repo'
+    out = {'dir': str(repo), 'exists': repo.exists(), 'is_git': (repo / '.git').exists(),
+           'remote': '', 'last_commit': '', 'last_time': '', 'pending': 0,
+           'key': (brain.HOME / 'sync.key').exists(), 'encrypted': True}
+    if out['is_git']:
+        try:
+            out['remote'] = subprocess.run(['git', '-C', str(repo), 'remote', 'get-url', 'origin'],
+                                           capture_output=True, text=True, timeout=5).stdout.strip()
+            r = subprocess.run(['git', '-C', str(repo), 'log', '-1', '--format=%cI%x1f%s'],
+                               capture_output=True, text=True, timeout=5).stdout.strip()
+            if '\x1f' in r:
+                out['last_time'], out['last_commit'] = r.split('\x1f', 1)
+        except Exception:
+            pass
+    pending = 0
+    for name in brain.all_scopes():
+        p = brain.HOME / name / 'events.db'
+        if not p.exists():
+            continue
+        try:
+            with contextlib.closing(brain.connect_named(name)) as db:
+                row = db.execute("SELECT value FROM meta WHERE key='exported_event_ids'").fetchone()
+                exported = set(json.loads(row['value'])) if row else set()
+                for (eid,) in db.execute('SELECT id FROM events'):
+                    if eid not in exported:
+                        pending += 1
+        except sqlite3.Error:
+            continue
+    out['pending'] = pending
+    return out
+
+
+@app.get('/api/sync/status')
+def api_sync_status(req: Request):
+    check_auth(req)
+    return JSONResponse(_git_sync_status())
+
+
+@app.post('/api/sync/run')
+async def api_sync_run(req: Request):
+    check_auth(req)
+    try:
+        res = brain.git_sync()
+        return JSONResponse({'ok': True, 'result': res, 'status': _git_sync_status()})
+    except Exception as exc:
+        return JSONResponse({'ok': False, 'error': str(exc)[:300], 'status': _git_sync_status()})
