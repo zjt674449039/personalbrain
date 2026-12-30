@@ -113,6 +113,10 @@
   .file-line a:hover{text-decoration:underline}
   .file-line .fsize{color:var(--muted);margin-left:auto}
   .file-line .ftime{color:var(--muted);width:78px;text-align:right}
+  .file-line .fscope{color:#6b7280;font-size:11px;width:96px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pager{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 0 2px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .btn.mini{padding:4px 10px;font-size:12px;border-radius:8px}
+  .btn.mini:disabled{opacity:.4;cursor:not-allowed;background:#fff}
   .empty{padding:22px;text-align:center;color:var(--muted);font-size:13px}
   .overlay{position:fixed;inset:0;background:rgba(17,24,39,.42);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
   .overlay.show{display:flex}
@@ -193,6 +197,7 @@
       <button id="btn-rem">记入</button>
     </div>
     <div id="memories"></div>
+    <div class="pager" id="pager-mem"></div>
   </div>
 
   <div class="card" style="margin-bottom:14px">
@@ -215,6 +220,7 @@
       <span class="hint" id="list-hint">点击任意条目查看脱敏原文、归档或恢复</span>
     </div>
     <div id="list"></div>
+    <div class="pager" id="pager-ev"></div>
   </div>
 
   <div class="card" style="margin-bottom:14px">
@@ -223,6 +229,7 @@
       <span class="hint" id="files-hint">根目录 ~/Library/Application Support/PersonalBrain/v01/ · 点击文件名在新标签页查看原文</span>
     </div>
     <div id="files"></div>
+    <div class="pager" id="pager-file"></div>
   </div>
 </div>
 
@@ -249,6 +256,8 @@ const $ = s => document.querySelector(s);
 let current = null, searching = false, detailId = null, detailKind = 'event', detailPinned = false;
 let activeCluster = '', onlyNew = false, onlyNever = false, onlyUncat = false, selected = new Set();
 let fAgent = '', fRole = '', lastList = null;
+let evPage = 0, memPage = 0, filePage = 0;
+const PAGE_EV = 20, PAGE_MEM = 12, PAGE_FILE = 10;
 if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
 
 function esc(s){return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -358,13 +367,28 @@ function eventFilter(it){
   return true;
 }
 
+function renderPager(sec, page, totalPages, total, size){
+  const el = document.getElementById('pager-' + sec);
+  if (!el) return;
+  if (total <= size) { el.innerHTML = total ? `<span class="hint">共 ${total} 条</span>` : ''; return; }
+  el.innerHTML = `<button class="btn mini" data-pg="${sec}" data-page="${page - 1}" ${page <= 0 ? 'disabled' : ''}>‹ 上一页</button>` +
+    `<span class="hint">第 ${page + 1} / ${totalPages} 页 · 共 ${total} 条</span>` +
+    `<button class="btn mini" data-pg="${sec}" data-page="${page + 1}" ${page >= totalPages - 1 ? 'disabled' : ''}>下一页 ›</button>`;
+}
+
 function renderList(items, title, hint){
   $('#list-title').textContent = title;
   if (hint) $('#list-hint').textContent = hint;
   lastList = {items, title, hint};
-  const shown = (items || []).filter(eventFilter);
-  $('#list-count').textContent = `显示 ${shown.length} / ${(items || []).length} 条`;
-  if (!shown.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
+  const all = items || [];
+  const shownAll = all.filter(eventFilter);
+  const totalPages = Math.max(1, Math.ceil(shownAll.length / PAGE_EV));
+  if (evPage >= totalPages) evPage = totalPages - 1;
+  if (evPage < 0) evPage = 0;
+  const shown = shownAll.slice(evPage * PAGE_EV, (evPage + 1) * PAGE_EV);
+  $('#list-count').textContent = `筛选后 ${shownAll.length} / ${all.length} 条 · 第 ${evPage + 1}/${totalPages} 页`;
+  renderPager('ev', evPage, totalPages, shownAll.length, PAGE_EV);
+  if (!shownAll.length) { $('#list').innerHTML = '<div class="empty">没有匹配的记忆</div>'; return; }
   $('#list').innerHTML = shown.map(it => {
     const id = it.id;
     const source = it.source || it.agent || '';
@@ -427,8 +451,13 @@ function renderMemories(mems){
   const active = all.filter(m => m.state === 'active').length;
   $('#mem-hint').textContent = `活跃 ${active} · 置顶 ${all.filter(m => m.pinned).length} · 今日新卡 ${all.filter(m => m.new_today).length} · 点击条目看溯源`;
   updateSelBar();
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_MEM));
+  if (memPage >= totalPages) memPage = totalPages - 1;
+  if (memPage < 0) memPage = 0;
+  renderPager('mem', memPage, totalPages, filtered.length, PAGE_MEM);
   if (!filtered.length) { $('#memories').innerHTML = '<div class="empty">没有匹配的压缩记忆，整理 worker 会在有新事件后自动提炼</div>'; return; }
-  $('#memories').innerHTML = filtered.map(m => {
+  const pageRows = filtered.slice(memPage * PAGE_MEM, (memPage + 1) * PAGE_MEM);
+  $('#memories').innerHTML = pageRows.map(m => {
     const k = KIND[m.kind] || KIND.note;
     const stateBadge = m.state === 'superseded' ? '<span class="badge muted">历史版本</span>' : (m.state === 'archived' ? '<span class="badge bad">已归档</span>' : '');
     const scopeBadge = m.scope === 'global' ? '<span class="badge ok">全局</span>' : (m.scope_label ? `<span class="badge ok">${esc(m.scope_label)}</span>` : '');
@@ -451,6 +480,7 @@ function renderMemories(mems){
       </div>
     </div>`;
   }).join('');
+  renderPager('mem', memPage, totalPages, filtered.length, PAGE_MEM);
 }
 
 async function togglePin(id, action){
@@ -644,6 +674,7 @@ function applyStatAction(kind, act){
     if (act === 'all') { activeCluster = ''; onlyNew = false; onlyNever = false; onlyUncat = false; }
     else if (act === 'never') { onlyNever = true; onlyNew = false; onlyUncat = false; activeCluster = ''; }
     else if (act === 'uncat') { onlyUncat = true; onlyNew = false; onlyNever = false; activeCluster = ''; }
+    memPage = 0;
     syncMemFilters();
     renderClusters(current.clusters);
     renderMemories(current.memories);
@@ -661,14 +692,15 @@ function fmtSize(n){if(!n) return '0 B';const u=['B','KB','MB'];let i=0;while(n>
 
 function renderFiles(files){
   const el = $('#files');
-  if (!files || !files.length) { el.innerHTML = '<div class="empty">暂无原始 JSONL 文件</div>'; return; }
-  const groups = {};
-  files.forEach(f => { (groups[f.scope] = groups[f.scope] || {label: f.label, items: []}).items.push(f); });
-  el.innerHTML = Object.entries(groups).map(([scope, g]) => {
-    const rows = g.items.slice().sort((a, b) => (a.name < b.name ? 1 : -1)).map(f =>
-      `<div class="file-line"><a href="/raw/file/${encodeURIComponent(f.scope)}/${encodeURIComponent(f.name)}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="fsize">${fmtSize(f.size)}</span><span class="ftime">${esc(f.mtime)}</span></div>`).join('');
-    return `<div class="file-scope"><div class="fs-name">${esc(g.label)} <span class="hint">· ${g.items.length} 个文件</span></div>${rows}</div>`;
-  }).join('');
+  const all = files || [];
+  if (!all.length) { el.innerHTML = '<div class="empty">暂无原始 JSONL 文件</div>'; renderPager('file', 0, 1, 0, PAGE_FILE); return; }
+  const totalPages = Math.max(1, Math.ceil(all.length / PAGE_FILE));
+  if (filePage >= totalPages) filePage = totalPages - 1;
+  if (filePage < 0) filePage = 0;
+  const items = all.slice(filePage * PAGE_FILE, (filePage + 1) * PAGE_FILE);
+  el.innerHTML = items.map(f =>
+    `<div class="file-line"><span class="fscope" title="${esc(f.label)}">${esc(f.label)}</span><a href="/raw/file/${encodeURIComponent(f.scope)}/${encodeURIComponent(f.name)}" target="_blank" rel="noopener">${esc(f.name)}</a><span class="fsize">${fmtSize(f.size)}</span><span class="ftime">${esc(f.mtime)}</span></div>`).join('');
+  renderPager('file', filePage, totalPages, all.length, PAGE_FILE);
 }
 
 async function load(){
@@ -716,6 +748,7 @@ async function doSearch(){
   const q = $('#q').value.trim();
   if (!q) return;
   searching = true;
+  evPage = 0;
   $('#btn-clear').style.display = '';
   try {
     const r = await fetch('/api/search?q=' + encodeURIComponent(q), {cache: 'no-store'});
@@ -726,6 +759,7 @@ async function doSearch(){
 }
 function clearSearch(){
   searching = false;
+  evPage = 0;
   $('#q').value = '';
   $('#btn-clear').style.display = 'none';
   if (lastList && current) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
@@ -791,11 +825,11 @@ $('#m-restore').addEventListener('click', () => setState('restore'));
 $('#m-pin').addEventListener('click', () => { if (detailKind === 'memory' && detailId) { const id = detailId; closeDetail(); togglePin(id, detailPinned ? 'unpin' : 'pin'); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
 
-$('#f-new').addEventListener('change', e => { onlyNew = e.target.checked; renderMemories(current.memories); });
-$('#f-never').addEventListener('change', e => { onlyNever = e.target.checked; renderMemories(current.memories); });
-$('#f-uncat').addEventListener('change', e => { onlyUncat = e.target.checked; renderMemories(current.memories); });
-$('#f-agent').addEventListener('change', e => { fAgent = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
-$('#f-role').addEventListener('change', e => { fRole = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
+$('#f-new').addEventListener('change', e => { onlyNew = e.target.checked; memPage = 0; renderMemories(current.memories); });
+$('#f-never').addEventListener('change', e => { onlyNever = e.target.checked; memPage = 0; renderMemories(current.memories); });
+$('#f-uncat').addEventListener('change', e => { onlyUncat = e.target.checked; memPage = 0; renderMemories(current.memories); });
+$('#f-agent').addEventListener('change', e => { fAgent = e.target.value; evPage = 0; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
+$('#f-role').addEventListener('change', e => { fRole = e.target.value; evPage = 0; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
 $('#btn-batch-archive').addEventListener('click', () => batchArchive([...selected], '选中'));
 $('#btn-batch-clear').addEventListener('click', () => { selected.clear(); renderMemories(current.memories); });
 $('#btn-cluster-archive').addEventListener('click', () => {
@@ -813,6 +847,15 @@ document.addEventListener('change', e => {
 
 document.addEventListener('click', e => {
   if (e.target.closest('.raw-link')) return;
+  const pgEl = e.target.closest('[data-pg]');
+  if (pgEl) {
+    if (pgEl.disabled) return;
+    const sec = pgEl.dataset.pg, page = Number(pgEl.dataset.page);
+    if (sec === 'mem') { memPage = page; renderMemories(current.memories); }
+    else if (sec === 'ev') { evPage = page; if (lastList) renderList(lastList.items, lastList.title, lastList.hint); }
+    else if (sec === 'file') { filePage = page; renderFiles(current.files); }
+    return;
+  }
   const svcEl = e.target.closest('[data-svc]');
   if (svcEl) { openService(svcEl.dataset.svc); return; }
   const statEl = e.target.closest('[data-stat-kind]');
@@ -829,7 +872,7 @@ document.addEventListener('click', e => {
   const ec = e.target.closest('[data-editcluster]');
   if (ec) { e.stopPropagation(); editCluster(ec.dataset.editcluster, ec.dataset.cur || ''); return; }
   const clus = e.target.closest('[data-cluster]');
-  if (clus) { activeCluster = clus.dataset.cluster || ''; if (current) { renderClusters(current.clusters); renderMemories(current.memories); } return; }
+  if (clus) { activeCluster = clus.dataset.cluster || ''; memPage = 0; if (current) { renderClusters(current.clusters); renderMemories(current.memories); } return; }
   const pinBtn = e.target.closest('.pin-btn');
   if (pinBtn) { e.stopPropagation(); togglePin(pinBtn.dataset.id, pinBtn.dataset.pin); return; }
   const memRow = e.target.closest('[data-mid]');
