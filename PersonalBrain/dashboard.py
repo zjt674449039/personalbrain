@@ -193,33 +193,44 @@ def _scope_choice(req):
 
 
 def _consolidation_stats(scope_names):
-    """Aggregate consolidate jobs (last 24h) for throughput / ETA / LLM-fallback ratio."""
+    """Aggregate consolidate jobs (last 24h) for throughput / ETA / LLM-fallback ratio + recent job list."""
     now = time.time()
+    labels = load_labels()
     out = {'jobs_llm_ok': 0, 'jobs_rule_fallback': 0, 'jobs_recent_events': 0, 'jobs_recent_elapsed': 0.0,
            'jobs_last_done_at': None, 'jobs_last_batches': 0, 'jobs_running_since': None,
-           'jobs_running_scope': None, 'jobs_rate_per_min': 0.0}
+           'jobs_running_scope': None, 'jobs_rate_per_min': 0.0, 'jobs_recent': []}
     small = [0, 0.0]
+    job_items = []
     for name in scope_names:
         p = brain.HOME / name / 'events.db'
         if not p.exists():
             continue
         try:
             with contextlib.closing(brain.connect_named(name)) as db:
-                rows = db.execute("SELECT status, created, finished, result FROM jobs WHERE kind='consolidate' ORDER BY id DESC LIMIT 80").fetchall()
+                rows = db.execute("SELECT id,status,created,finished,attempts,result,error FROM jobs WHERE kind='consolidate' ORDER BY id DESC LIMIT 40").fetchall()
         except sqlite3.Error:
             continue
+        lbl = _scope_label(name, labels)
         for r in rows:
             if r['status'] == 'running' and out['jobs_running_since'] is None:
                 out['jobs_running_since'] = r['created']
                 out['jobs_running_scope'] = name
-            if r['status'] != 'done' or not r['finished'] or now - r['finished'] > 86400:
-                continue
-            try:
-                res = json.loads(r['result'] or '{}')
-            except Exception:
-                continue
+            res = {}
+            if r['status'] == 'done' and r['result']:
+                try:
+                    res = json.loads(r['result'] or '{}')
+                except Exception:
+                    res = {}
             ev = int(res.get('events') or 0)
             el = float(res.get('elapsed') or 0)
+            job_items.append({'id': r['id'], 'scope': lbl, 'status': r['status'],
+                              'created': datetime.datetime.fromtimestamp(r['created']).strftime('%m-%d %H:%M:%S') if r['created'] else '',
+                              'finished': datetime.datetime.fromtimestamp(r['finished']).strftime('%m-%d %H:%M:%S') if r['finished'] else '',
+                              'elapsed': round(el, 1), 'events': ev, 'batches': int(res.get('batches') or 0),
+                              'modes': res.get('modes') or {}, 'actions': res.get('actions') or {},
+                              'attempts': r['attempts'] or 0, 'error': (r['error'] or '')[:160]})
+            if r['status'] != 'done' or not r['finished'] or now - r['finished'] > 86400:
+                continue
             if ev <= 0:
                 continue
             if ev >= 5:
@@ -241,6 +252,8 @@ def _consolidation_stats(scope_names):
     if out['jobs_recent_elapsed'] > 0:
         out['jobs_rate_per_min'] = round(out['jobs_recent_events'] / out['jobs_recent_elapsed'] * 60, 1)
     out['jobs_recent_elapsed'] = round(out['jobs_recent_elapsed'], 1)
+    job_items.sort(key=lambda x: x.get('finished') or x.get('created') or '', reverse=True)
+    out['jobs_recent'] = job_items[:12]
     return out
 
 
@@ -351,7 +364,7 @@ def _overview_all():
                        'count': counts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
     stats['daily_memories'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
                                 'count': mcounts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
-    stats['by_scope'] = [{'name': _scope_label(n, labels), 'events': v['events'], 'memories': v['memories']}
+    stats['by_scope'] = [{'name': _scope_label(n, labels), 'scope': n, 'events': v['events'], 'memories': v['memories']}
                          for n, v in sorted(scope_rows.items(), key=lambda kv: kv[1]['events'], reverse=True)]
     _finish_stats(stats, names)
     memories.sort(key=lambda x: (1 if x.get('pinned') else 0, x.get('ts') or 0), reverse=True)
@@ -477,8 +490,8 @@ def overview(req=None):
                     memories.append(item)
         stats['daily_memories'] = [{'date': (base - datetime.timedelta(days=i)).isoformat(),
                                     'count': mcounts.get((base - datetime.timedelta(days=i)).isoformat(), 0)} for i in range(13, -1, -1)]
-        stats['by_scope'] = [{'name': _scope_label(sc, labels), 'events': stats['total'], 'memories': stats['memories_active']},
-                             {'name': '全局', 'events': global_events, 'memories': stats['global_memories_active']}]
+        stats['by_scope'] = [{'name': _scope_label(sc, labels), 'scope': sc, 'events': stats['total'], 'memories': stats['memories_active']},
+                             {'name': '全局', 'scope': 'global', 'events': global_events, 'memories': stats['global_memories_active']}]
         _finish_stats(stats, [sc] + (['global'] if (brain.HOME / 'global' / 'events.db').exists() else []))
     except sqlite3.Error as exc:
         stats['error'] = str(exc)
@@ -794,3 +807,47 @@ def raw_file(req: Request, scope: str, name: str):
         raise HTTPException(404, 'unreadable')
     body = '# file: %s\n# lines: %d\n\n%s' % (p, text.count('\n'), text)
     return PlainTextResponse(body, media_type='text/plain; charset=utf-8')
+
+
+@app.get('/api/day/{day}')
+def api_day(req: Request, day: str):
+    """Day drill-down: events and memory cards created on a date (for clicking the 14-day chart bars)."""
+    check_auth(req)
+    if day == 'today':
+        d0 = datetime.date.today()
+    else:
+        try:
+            d0 = datetime.date.fromisoformat(day)
+        except Exception:
+            raise HTTPException(400, 'bad date')
+    start = datetime.datetime.combine(d0, datetime.time()).timestamp()
+    end = start + 86400
+    labels = load_labels()
+    if _scope_choice(req) == ALL_SCOPE:
+        names = brain.all_scopes()
+    else:
+        _, sc, _ = _project_ctx(req)
+        names = [sc, 'global']
+    events, memories = [], []
+    ev_total = mem_total = 0
+    for name in names:
+        if not (brain.HOME / name / 'events.db').exists():
+            continue
+        try:
+            with contextlib.closing(brain.connect_named(name)) as db:
+                ev_total += db.execute("SELECT count(*) FROM events WHERE ts>=? AND ts<? AND state='active'", (start, end)).fetchone()[0]
+                for r in db.execute("SELECT id,ts,agent,role,brief,text FROM events WHERE ts>=? AND ts<? AND state='active' ORDER BY ts LIMIT 80", (start, end)):
+                    events.append({'id': r['id'], 'ts': r['ts'], 'time': datetime.datetime.fromtimestamp(r['ts']).strftime('%H:%M'),
+                                   'agent': r['agent'], 'role': r['role'],
+                                   'brief': (r['brief'] or r['text'] or '')[:140], 'scope_label': _scope_label(name, labels)})
+                mem_total += db.execute("SELECT count(*) FROM memories WHERE ts>=? AND ts<?", (start, end)).fetchone()[0]
+                for r in db.execute("SELECT id,ts,kind,text,cluster FROM memories WHERE ts>=? AND ts<? ORDER BY ts LIMIT 60", (start, end)):
+                    memories.append({'id': r['id'], 'ts': r['ts'], 'time': datetime.datetime.fromtimestamp(r['ts']).strftime('%H:%M'),
+                                     'kind': r['kind'], 'text': r['text'], 'cluster': r['cluster'] or '',
+                                     'scope_label': _scope_label(name, labels)})
+        except sqlite3.Error:
+            continue
+    events.sort(key=lambda x: x['ts'])
+    memories.sort(key=lambda x: x['ts'])
+    return JSONResponse({'date': d0.isoformat(), 'event_total': ev_total, 'memory_total': mem_total,
+                         'events': events[:120], 'memories': memories[:80]})

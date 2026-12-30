@@ -97,6 +97,13 @@
   .src{font-weight:600}
   .src.claude{color:#7c3aed}.src.codex{color:#0d9488}.src.workbuddy{color:#2563eb}.src.deepseek{color:#ea580c}
   .src.brain{color:#2563eb}.src.intl{color:#0284c7}
+  .clickable{cursor:pointer}
+  .stat.clickable:hover{border-color:#c7d2fe;box-shadow:0 2px 10px rgba(79,70,229,.10)}
+  .svc.clickable:hover{border-color:#c7d2fe;box-shadow:0 2px 10px rgba(79,70,229,.10)}
+  .dist .row.clickable{cursor:pointer;border-radius:6px;padding:1px 3px}
+  .dist .row.clickable:hover{background:#f5f3ff}
+  .bar-col{cursor:pointer;border-radius:6px}
+  .bar-col:hover{background:#f8fafc}
   .raw-link{color:#6366f1;text-decoration:none;font-size:11px;padding:0 4px;border-radius:4px}
   .raw-link:hover{background:#eef2ff}
   .file-scope{margin-bottom:10px}
@@ -170,6 +177,7 @@
     <div class="filters">
       <label><input type="checkbox" id="f-new"> 今日新卡（收件箱）</label>
       <label><input type="checkbox" id="f-never"> 只看从未召回</label>
+      <label><input type="checkbox" id="f-uncat"> 只看未分簇</label>
       <span class="spacer"></span>
       <span class="hint" id="sel-count">已选 0 张</span>
       <button class="btn danger" id="btn-batch-archive" disabled>归档选中</button>
@@ -239,7 +247,7 @@
 <script>
 const $ = s => document.querySelector(s);
 let current = null, searching = false, detailId = null, detailKind = 'event', detailPinned = false;
-let activeCluster = '', onlyNew = false, onlyNever = false, selected = new Set();
+let activeCluster = '', onlyNew = false, onlyNever = false, onlyUncat = false, selected = new Set();
 let fAgent = '', fRole = '', lastList = null;
 if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
 
@@ -274,7 +282,7 @@ function renderServices(svcs, st){
       }
     }
     if (s.loaded && s.loaded.length) lines.push('驻留 ' + s.loaded.map(m => m.name + ' (' + fmtBytes(m.size) + ')').join('、'));
-    return `<div class="card svc">
+    return `<div class="card svc clickable" data-svc="${esc(s.name)}" title="点击查看该服务详情">
       <div class="top"><span class="dot ${dot}"></span><span class="name">${esc(s.title)}</span></div>
       <span class="badge ${cls}">${esc(badge)}</span>
       <div class="meta" title="${esc(lines.join(' · '))}">${esc(lines[0] || '')}</div>
@@ -290,16 +298,16 @@ function renderStats(st){
   const eta = st.jobs_eta_min != null ? (' · 预计 ' + st.jobs_eta_min + ' 分钟') : '';
   const rate = st.jobs_rate_per_min ? (st.jobs_rate_per_min + ' 条/分') : '无吞吐数据';
   const cards = [
-    ['总事件', st.total, `活跃 ${st.active} · 归档 ${st.archived} · JSONL ${fmtBytes(st.jsonl_bytes)} / ${st.jsonl_files} 个`],
-    ['活跃记忆', st.memories_active, `今日新卡 ${st.memories_today || 0} · 历史版本 ${st.memories_superseded || 0}`],
-    ['整理队列', st.unprocessed, `${rate}${eta} · 运行中任务 ${st.jobs_running || 0}`],
-    ['小模型提炼', llmPct == null ? '—' : llmPct + '%', `LLM 成功 ${st.jobs_llm_ok || 0} 批 · 规则回退 ${st.jobs_rule_fallback || 0} 批 · 最近批耗 ${st.jobs_recent_elapsed || 0}s`],
-    ['语义索引', ov.ok ? '正常' : '降级', `OpenViking ${ov.version || '—'} · 待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`],
-    ['从未召回', st.memories_never_hit || 0, `无来源卡 ${st.memories_orphan || 0} · 平均权重 ${st.memories_avg_weight == null ? '—' : st.memories_avg_weight}`],
-    ['未分簇占比', (st.memories_uncat_pct == null ? '—' : st.memories_uncat_pct + '%'), `常规/未分簇 ${st.memories_uncat || 0} / 活跃 ${st.memories_active || 0}`],
-    ['今日新增事件', st.today, `待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`],
+    ['总事件', st.total, `活跃 ${st.active} · 归档 ${st.archived} · JSONL ${fmtBytes(st.jsonl_bytes)} / ${st.jsonl_files} 个`, 'detail', 'scope'],
+    ['活跃记忆', st.memories_active, `今日新卡 ${st.memories_today || 0} · 历史版本 ${st.memories_superseded || 0}`, 'filter', 'all'],
+    ['整理队列', st.unprocessed, `${rate}${eta} · 运行中任务 ${st.jobs_running || 0}`, 'detail', 'jobs'],
+    ['小模型提炼', llmPct == null ? '—' : llmPct + '%', `LLM 成功 ${st.jobs_llm_ok || 0} 批 · 规则回退 ${st.jobs_rule_fallback || 0} 批 · 最近批耗 ${st.jobs_recent_elapsed || 0}s`, 'detail', 'jobs'],
+    ['语义索引', ov.ok ? '正常' : '降级', `OpenViking ${ov.version || '—'} · 待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`, 'detail', 'ov'],
+    ['从未召回', st.memories_never_hit || 0, `无来源卡 ${st.memories_orphan || 0} · 平均权重 ${st.memories_avg_weight == null ? '—' : st.memories_avg_weight}`, 'filter', 'never'],
+    ['未分簇占比', (st.memories_uncat_pct == null ? '—' : st.memories_uncat_pct + '%'), `常规/未分簇 ${st.memories_uncat || 0} / 活跃 ${st.memories_active || 0}`, 'filter', 'uncat'],
+    ['今日新增事件', st.today, `待同步 ${st.pending} · 失败任务 ${st.jobs_failed || 0}`, 'detail', 'today'],
   ];
-  $('#stats').innerHTML = cards.map(([lbl, num, sub]) => `<div class="card stat"><div class="num">${esc(num)}</div><div class="lbl">${esc(lbl)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
+  $('#stats').innerHTML = cards.map(([lbl, num, sub, kind, act]) => `<div class="card stat clickable" data-stat-kind="${esc(kind)}" data-stat-act="${esc(act)}" title="点击查看详情/筛选"><div class="num">${esc(num)}</div><div class="lbl">${esc(lbl)}</div><div class="sub">${esc(sub)}</div></div>`).join('');
 }
 
 function renderDaily(daily, dm){
@@ -310,7 +318,7 @@ function renderDaily(daily, dm){
     const h1 = d.count ? Math.max(4, Math.round(d.count / max * 100)) : 2;
     const h2 = m.count ? Math.max(4, Math.round(m.count / max * 100)) : 2;
     const label = (i % 3 === 0 || i === daily.length - 1) ? d.date.slice(5) : '';
-    return `<div class="bar-col" title="${esc(d.date)}：事件 ${d.count} · 记忆卡 ${m.count}">
+    return `<div class="bar-col" data-day="${esc(d.date)}" title="${esc(d.date)}：事件 ${d.count} · 记忆卡 ${m.count}（点击看当天详情）">
       <div class="bar-pair">
         <div class="bar ${d.count ? '' : 'zero'}" style="height:${h1}%"></div>
         <div class="bar mem ${m.count ? '' : 'zero'}" style="height:${h2}%"></div>
@@ -325,20 +333,20 @@ function renderDist(byAgent, byRole, byScope){
   const colors = {claude:'#7c3aed', codex:'#0d9488', workbuddy:'#2563eb', 'workbuddy-intl':'#0284c7', deepseek:'#ea580c', dashboard:'#db2777'};
   const agents = Object.entries(byAgent || {});
   const max = Math.max(1, ...agents.map(([, c]) => c));
-  agents.forEach(([a, c]) => rows.push(`<div class="row"><span class="who">${esc(a)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / max * 100)}%;background:${colors[a] || '#64748b'}"></div></div><span class="cnt">${c}</span></div>`));
+  agents.forEach(([a, c]) => rows.push(`<div class="row clickable" data-agent="${esc(a)}" title="点击筛选该来源的事件"><span class="who">${esc(a)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / max * 100)}%;background:${colors[a] || '#64748b'}"></div></div><span class="cnt">${c}</span></div>`));
   if (!agents.length) rows.push('<div class="hint">暂无数据</div>');
   const roles = Object.entries(byRole || {});
   const roleNames = {user:'用户', assistant:'助手', tool:'工具'};
   if (roles.length) {
     rows.push('<div class="hint" style="margin:12px 0 6px">按角色</div>');
     const rmax = Math.max(1, ...roles.map(([, c]) => c));
-    roles.forEach(([r, c]) => rows.push(`<div class="row"><span class="who">${esc(roleNames[r] || r)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / rmax * 100)}%;background:#94a3b8"></div></div><span class="cnt">${c}</span></div>`));
+    roles.forEach(([r, c]) => rows.push(`<div class="row clickable" data-role="${esc(r)}" title="点击筛选该角色的事件"><span class="who">${esc(roleNames[r] || r)}</span><div class="track"><div class="fill" style="width:${Math.max(4, c / rmax * 100)}%;background:#94a3b8"></div></div><span class="cnt">${c}</span></div>`));
   }
   const scopes = Array.isArray(byScope) ? byScope.filter(s => s.events || s.memories) : [];
   if (scopes.length) {
     rows.push('<div class="hint" style="margin:12px 0 6px">按作用域（事件 / 活跃记忆卡）</div>');
     const smax = Math.max(1, ...scopes.map(s => s.events));
-    scopes.slice(0, 8).forEach(s => rows.push(`<div class="row" title="${esc(s.name)}"><span class="who">${esc(s.name)}</span><div class="track"><div class="fill" style="width:${Math.max(4, s.events / smax * 100)}%;background:#6366f1"></div></div><span class="cnt">${s.events}/${s.memories}</span></div>`));
+    scopes.slice(0, 8).forEach(s => rows.push(`<div class="row clickable" data-scope="${esc(s.scope || '')}" title="点击切换到该作用域: ${esc(s.name)}"><span class="who">${esc(s.name)}</span><div class="track"><div class="fill" style="width:${Math.max(4, s.events / smax * 100)}%;background:#6366f1"></div></div><span class="cnt">${s.events}/${s.memories}</span></div>`));
   }
   $('#dist').innerHTML = rows.join('');
 }
@@ -392,7 +400,13 @@ function memPass(m){
   if (activeCluster && (m.cluster || '') !== activeCluster) return false;
   if (onlyNew && !m.new_today) return false;
   if (onlyNever && (m.hits || 0) > 0) return false;
+  if (onlyUncat && (m.cluster || '') !== '' && m.cluster !== '常规记忆') return false;
   return true;
+}
+
+function syncMemFilters(){
+  const a = $('#f-new'), b = $('#f-never'), c = $('#f-uncat');
+  if (a) a.checked = onlyNew; if (b) b.checked = onlyNever; if (c) c.checked = onlyUncat;
 }
 
 function updateSelBar(){
@@ -517,6 +531,130 @@ function populateAgentFilter(byAgent){
   sel.innerHTML = '<option value="">全部来源</option>' + keys.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
   sel.value = keys.includes(cur) ? cur : '';
   fAgent = sel.value;
+}
+
+function openInfo(title, meta, body, rawHtml){
+  detailId = null; detailKind = 'info';
+  $('#m-title').textContent = title;
+  $('#m-meta').textContent = meta || '';
+  $('#m-raw').innerHTML = rawHtml || '';
+  $('#m-body').textContent = body;
+  $('#m-archive').style.display = 'none';
+  $('#m-restore').style.display = 'none';
+  $('#m-pin').style.display = 'none';
+  $('#overlay').classList.add('show');
+}
+
+function fmtJobLine(j){
+  const modes = Object.entries(j.modes || {}).map(([k, v]) => k + '=' + v).join(' ');
+  const actions = Object.entries(j.actions || {}).map(([k, v]) => k + '=' + v).join(' ');
+  return `#${j.id} [${j.scope}] ${j.status} · 创建 ${j.created || '—'} · 完成 ${j.finished || '—'} · 耗时 ${j.elapsed}s · 事件 ${j.events} · 批 ${j.batches}` + (modes ? ' · ' + modes : '') + (actions ? ' · ' + actions : '') + (j.error ? ' · error: ' + j.error : '');
+}
+
+function openJobs(){
+  const st = current.stats || {};
+  const jobs = st.jobs_recent || [];
+  const body = [
+    '整理队列：待整理 ' + (st.unprocessed ?? '—') + ' 条',
+    '吞吐 ' + (st.jobs_rate_per_min || 0) + ' 条/分' + (st.jobs_eta_min != null ? ' · 预计剩余 ' + st.jobs_eta_min + ' 分钟' : ''),
+    '队列任务：运行中 ' + (st.jobs_running || 0) + ' · 排队 ' + (st.jobs_queued ?? '—') + ' · 失败 ' + (st.jobs_failed || 0) + ' · 完成 ' + (st.jobs_done ?? '—'),
+    '小模型：LLM 成功 ' + (st.jobs_llm_ok || 0) + ' 批 · 规则回退 ' + (st.jobs_rule_fallback || 0) + ' 批（近 24h）',
+    '',
+    '最近 consolidate 任务（最多 12 条）：',
+    ...(jobs.length ? jobs.map(fmtJobLine) : ['（暂无任务记录）'])
+  ].join('\n');
+  openInfo('整理队列与提炼任务', 'consolidate jobs · 近 24h 吞吐统计', body);
+}
+
+function openOv(){
+  const ov = (current && current.openviking) || {};
+  const st = current.stats || {};
+  const body = [
+    'OpenViking 语义索引：' + (ov.ok ? '正常' : '降级'),
+    '版本：' + (ov.version || '—') + ' · 鉴权模式：' + (ov.auth_mode || '—'),
+    '待同步事件（synced=0）：' + (st.pending ?? '—') + ' 条',
+    '失败任务：' + (st.jobs_failed || 0) + ' · 完成同步 ' + (st.jobs_done ?? '—'),
+    '',
+    '看板状态芯片：语义索引 ' + (ov.ok ? '正常' : '降级') + (ov.version ? ' · v' + ov.version : '')
+  ].join('\n');
+  openInfo('语义索引（OpenViking）', '向量索引健康与同步状态', body);
+}
+
+function openScopeSummary(){
+  const scopes = (current.stats.by_scope || []);
+  const totalEv = scopes.reduce((a, s) => a + (s.events || 0), 0);
+  const totalMem = scopes.reduce((a, s) => a + (s.memories || 0), 0);
+  const lines = scopes.map(s => `${String(s.events).padStart(5)} 条事件  ${String(s.memories).padStart(4)} 张活跃记忆卡  ${s.name}`);
+  openInfo('总事件按作用域拆分', `共 ${totalEv} 条事件 · ${totalMem} 张活跃记忆卡`, lines.join('\n'));
+}
+
+async function openDay(day){
+  try {
+    const r = await fetch('/api/day/' + encodeURIComponent(day), {cache: 'no-store'});
+    if (!r.ok) throw new Error('bad');
+    const d = await r.json();
+    const lines = [];
+    lines.push('事件 ' + d.event_total + ' 条（展示前 ' + d.events.length + ' 条）');
+    d.events.forEach(e => lines.push(`· ${e.time} [${e.scope_label}] ${e.agent}/${e.role === 'user' ? '用户' : '助手'} ${e.id.slice(0, 8)}  ${e.brief.replace(/\s+/g, ' ')}`));
+    lines.push('');
+    lines.push('记忆卡 ' + d.memory_total + ' 张（展示前 ' + d.memories.length + ' 张）');
+    d.memories.forEach(m => lines.push(`· ${m.time} [${KIND[m.kind] ? KIND[m.kind][0] : m.kind}] ${m.cluster || '未分簇'} ${m.text}`));
+    openInfo('日期详情 · ' + d.date, `事件 ${d.event_total} · 记忆卡 ${d.memory_total}`, lines.join('\n'));
+  } catch (e) { toast('读取当天记录失败'); }
+}
+
+function openService(name){
+  const s = (current.services || []).find(x => x.name === name);
+  if (!s) return;
+  const lines = [];
+  lines.push('名称：' + s.title + '（' + s.name + '）');
+  lines.push('运行状态：' + (s.state || 'unknown') + ' · 探针 ' + (s.ok === true ? '在线' : (s.ok === false ? '离线' : '—')) + (s.latency_ms != null ? '（' + s.latency_ms + 'ms）' : ''));
+  if (s.port) lines.push('端口：' + s.port);
+  if (s.pid) lines.push('pid：' + s.pid);
+  if (s.runs != null) lines.push('launchd 启动次数：' + s.runs);
+  if (s.last_exit != null) lines.push('上次退出码：' + s.last_exit);
+  if (s.model) lines.push('模型：' + s.model);
+  if (s.loaded && s.loaded.length) {
+    lines.push('当前驻留模型：');
+    s.loaded.forEach(m => lines.push('  · ' + m.name + ' · ' + fmtBytes(m.size) + (m.expires_at ? ' · 到期 ' + m.expires_at : '')));
+  }
+  if (s.name === 'worker' && current.stats) {
+    lines.push('');
+    lines.push('整理队列待处理：' + (current.stats.unprocessed ?? '—') + ' 条');
+    if (current.stats.jobs_running_since) lines.push('当前批次已运行：' + fmtAgo(current.stats.jobs_running_since));
+    if (current.stats.jobs_last_done_at) lines.push('最近完成：' + fmtClock(current.stats.jobs_last_done_at));
+  }
+  if (s.name === 'ov' && current.openviking) {
+    lines.push('OpenViking 健康：' + (current.openviking.ok ? '正常' : '降级') + ' · 版本 ' + (current.openviking.version || '—'));
+  }
+  openInfo('服务详情 · ' + s.title, 'local.personalbrain.' + s.name, lines.join('\n'));
+}
+
+function applyStatAction(kind, act){
+  if (!current) return;
+  if (kind === 'detail') {
+    if (act === 'jobs') openJobs();
+    else if (act === 'ov') openOv();
+    else if (act === 'scope') openScopeSummary();
+    else if (act === 'today') openDay('today');
+    return;
+  }
+  if (kind === 'filter') {
+    const before = {c: activeCluster, n: onlyNew, v: onlyNever, u: onlyUncat};
+    if (act === 'all') { activeCluster = ''; onlyNew = false; onlyNever = false; onlyUncat = false; }
+    else if (act === 'never') { onlyNever = true; onlyNew = false; onlyUncat = false; activeCluster = ''; }
+    else if (act === 'uncat') { onlyUncat = true; onlyNew = false; onlyNever = false; activeCluster = ''; }
+    syncMemFilters();
+    renderClusters(current.clusters);
+    renderMemories(current.memories);
+    const el = $('#memories');
+    if (el && (before.c !== activeCluster || before.n !== onlyNew || before.v !== onlyNever || before.u !== onlyUncat)) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+}
+
+function setScope(v){
+  document.cookie = 'pb_scope=' + encodeURIComponent(v) + '; path=/; max-age=31536000; samesite=lax';
+  location.reload();
 }
 
 function fmtSize(n){if(!n) return '0 B';const u=['B','KB','MB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(n<10&&i>0?1:0)+' '+u[i];}
@@ -655,6 +793,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(
 
 $('#f-new').addEventListener('change', e => { onlyNew = e.target.checked; renderMemories(current.memories); });
 $('#f-never').addEventListener('change', e => { onlyNever = e.target.checked; renderMemories(current.memories); });
+$('#f-uncat').addEventListener('change', e => { onlyUncat = e.target.checked; renderMemories(current.memories); });
 $('#f-agent').addEventListener('change', e => { fAgent = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
 $('#f-role').addEventListener('change', e => { fRole = e.target.value; if (lastList && !searching) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复'); else if (lastList) renderList(lastList.items, lastList.title, lastList.hint); });
 $('#btn-batch-archive').addEventListener('click', () => batchArchive([...selected], '选中'));
@@ -674,6 +813,18 @@ document.addEventListener('change', e => {
 
 document.addEventListener('click', e => {
   if (e.target.closest('.raw-link')) return;
+  const svcEl = e.target.closest('[data-svc]');
+  if (svcEl) { openService(svcEl.dataset.svc); return; }
+  const statEl = e.target.closest('[data-stat-kind]');
+  if (statEl) { applyStatAction(statEl.dataset.statKind, statEl.dataset.statAct); return; }
+  const dayEl = e.target.closest('[data-day]');
+  if (dayEl) { openDay(dayEl.dataset.day); return; }
+  const agEl = e.target.closest('.dist .row[data-agent]');
+  if (agEl) { fAgent = agEl.dataset.agent || ''; const sel = $('#f-agent'); if (sel) sel.value = fAgent; if (current) renderList(current.recent, '最近事件', '已按来源筛选：' + (fAgent || '全部')); return; }
+  const rlEl = e.target.closest('.dist .row[data-role]');
+  if (rlEl) { fRole = rlEl.dataset.role || ''; const sel = $('#f-role'); if (sel) sel.value = fRole; if (current) renderList(current.recent, '最近事件', '已按角色筛选：' + (fRole || '全部')); return; }
+  const scEl = e.target.closest('.dist .row[data-scope]');
+  if (scEl) { const v = scEl.dataset.scope || ''; setScope(v && v !== 'global' ? v : '__all__'); return; }
   if (e.target.closest('.msel')) { e.stopPropagation(); return; }
   const ec = e.target.closest('[data-editcluster]');
   if (ec) { e.stopPropagation(); editCluster(ec.dataset.editcluster, ec.dataset.cur || ''); return; }
