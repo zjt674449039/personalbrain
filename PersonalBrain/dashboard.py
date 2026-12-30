@@ -271,6 +271,14 @@ def _finish_stats(stats, scope_names):
     return stats
 
 
+def _clusters_from_info(cluster_info):
+    items = sorted(cluster_info.values(), key=lambda x: (-x['count'], -(x.get('latest_ts') or 0)))
+    for c in items:
+        ts = c.get('latest_ts') or 0
+        c['latest_date'] = datetime.datetime.fromtimestamp(ts).strftime('%m-%d %H:%M') if ts else ''
+    return items
+
+
 def _overview_all():
     labels = load_labels()
     names = brain.all_scopes()
@@ -280,7 +288,7 @@ def _overview_all():
              'memories_today': 0, 'memories_never_hit': 0, 'memories_orphan': 0, 'memories_uncat': 0,
              '_wsum': 0.0, '_wcnt': 0, 'global_memories_active': 0, 'unprocessed': 0,
              'jobs_queued': 0, 'jobs_running': 0, 'jobs_failed': 0, 'jobs_done': 0}
-    recent, memories, cluster_counts, counts, mcounts, scope_rows = [], [], {}, {}, {}, {}
+    recent, memories, cluster_counts, counts, mcounts, scope_rows, cluster_info = [], [], {}, {}, {}, {}, {}
     all_files = []
     today0 = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     for name in names:
@@ -322,6 +330,13 @@ def _overview_all():
                 wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
                 stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
                 stats['_wcnt'] += (wr['c'] or 0)
+                for r in db.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+                    cname = (r['cluster'] or '').strip() or '未分簇'
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                    ci['count'] += 1
+                    if (r['ts'] or 0) > ci['latest_ts']:
+                        ci['latest_ts'] = r['ts'] or 0
+                        ci['latest_text'] = (r['text'] or '')[:160]
                 scope_rows[name] = {'events': db.execute('SELECT count(*) FROM events').fetchone()[0],
                                     'memories': db.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]}
                 for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
@@ -379,7 +394,7 @@ def _overview_all():
         if port and name.startswith('ollama') and ok:
             item['loaded'] = ollama_ps(port)
         services.append(item)
-    clusters = [{'name': k, 'count': v} for k, v in sorted(cluster_counts.items(), key=lambda x: x[1], reverse=True)]
+    clusters = _clusters_from_info(cluster_info)
     return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': '全部项目（所有作用域）',
             'scope': ALL_SCOPE, 'store': str(brain.HOME), 'scopes': names, 'labels': labels, 'paused': False,
             'services': services, 'openviking': ov_health(), 'stats': stats, 'clusters': clusters,
@@ -414,6 +429,7 @@ def overview(req=None):
     recent = []
     memories = []
     cluster_counts = {}
+    cluster_info = {}
     mcounts = {}
     global_events = 0
     try:
@@ -446,6 +462,13 @@ def overview(req=None):
             wr = db.execute("SELECT count(*) c, avg(weight) w FROM memories WHERE state='active'").fetchone()
             stats['_wsum'] += (wr['w'] or 0) * (wr['c'] or 0)
             stats['_wcnt'] += (wr['c'] or 0)
+            for r in db.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+                cname = (r['cluster'] or '').strip() or '未分簇'
+                ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                ci['count'] += 1
+                if (r['ts'] or 0) > ci['latest_ts']:
+                    ci['latest_ts'] = r['ts'] or 0
+                    ci['latest_text'] = (r['text'] or '')[:160]
             for r in db.execute('SELECT id,ts,agent,session,role,text,brief,weight,state,synced FROM events ORDER BY ts DESC LIMIT 40'):
                 item = dict(r)
                 item['date'] = datetime.datetime.fromtimestamp(r['ts']).strftime('%m-%d %H:%M')
@@ -475,6 +498,13 @@ def overview(req=None):
             with contextlib.closing(brain.connect_named('global')) as gdb:
                 stats['global_memories_active'] = gdb.execute("SELECT count(*) FROM memories WHERE state='active'").fetchone()[0]
                 global_events = gdb.execute("SELECT count(*) FROM events WHERE state='active'").fetchone()[0]
+                for r in gdb.execute("SELECT cluster, text, ts FROM memories WHERE state='active'"):
+                    cname = (r['cluster'] or '').strip() or '未分簇'
+                    ci = cluster_info.setdefault(cname, {'name': cname, 'count': 0, 'latest_ts': 0, 'latest_text': ''})
+                    ci['count'] += 1
+                    if (r['ts'] or 0) > ci['latest_ts']:
+                        ci['latest_ts'] = r['ts'] or 0
+                        ci['latest_text'] = (r['text'] or '')[:160]
                 for r in gdb.execute("SELECT * FROM memories ORDER BY ts DESC LIMIT 20"):
                     item = dict(r)
                     item['scope'] = 'global'
@@ -504,7 +534,7 @@ def overview(req=None):
         except OSError:
             pass
 
-    clusters = [{'name': k, 'count': v} for k, v in sorted(cluster_counts.items(), key=lambda x: x[1], reverse=True)]
+    clusters = _clusters_from_info(cluster_info)
     files = _scope_file_list(sc, labels) + _scope_file_list('global', labels)
     return {'now': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'project': str(proj),
             'scope': sc, 'store': str(sdir), 'scopes': brain.all_scopes(), 'labels': labels, 'paused': paused, 'services': services,

@@ -130,6 +130,22 @@
   .btn.danger{background:#fff;color:var(--red);border-color:#fecaca}
   .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:99}
   .toast.show{opacity:1}
+  .tabs{display:flex;gap:8px;margin-bottom:14px}
+  .tab{padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:13px;cursor:pointer;color:var(--muted)}
+  .tab.active{background:var(--accent);color:#fff;border-color:transparent;font-weight:600}
+  .focus-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .focus-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;background:#fff}
+  .focus-card:hover{border-color:#c7d2fe;box-shadow:0 2px 10px rgba(79,70,229,.08)}
+  .fc-top{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  .fc-name{font-weight:600;font-size:13px;word-break:break-all}
+  .fc-count{font-size:11px;color:var(--muted);white-space:nowrap}
+  .fc-latest{font-size:12px;color:#374151;margin:5px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+  .fc-meta{font-size:11px;color:var(--muted)}
+  .mini-row{display:flex;gap:8px;padding:5px 4px;border-top:1px solid #f3f4f6;font-size:12px;cursor:pointer;border-radius:6px;align-items:baseline}
+  .mini-row:first-child{border-top:none}
+  .mini-row:hover{background:#fafafa}
+  .mini-row .mr-t{color:#4b5563;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mini-row .mr-d{color:var(--muted);font-size:11px;white-space:nowrap}
   @media (max-width:1000px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.charts{grid-template-columns:1fr}}
   @media (max-width:620px){.services{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
@@ -157,79 +173,113 @@
     </div>
   </div>
 
-  <div class="grid services" id="services"></div>
+  <div class="tabs">
+    <button class="tab active" data-tab="mind">心智 · 现在在想什么</button>
+    <button class="tab" data-tab="ops">系统 · 运维与全量</button>
+  </div>
 
-  <div class="grid stats" id="stats"></div>
-
-  <div class="grid charts">
-    <div class="card">
-      <h2>近 14 天新增<span class="lg ev"></span>事件<span class="lg mem"></span>记忆卡</h2>
-      <div class="bars" id="daily"></div>
+  <div id="tab-mind">
+    <div class="card" style="margin-bottom:14px">
+      <h2>现在在想什么</h2>
+      <div class="search" style="margin-bottom:10px">
+        <input id="q" placeholder="搜索记忆（摘要优先召回，支持中文关键词；输入 原话 可回溯原文）" autocomplete="off">
+        <button id="btn-search">搜索</button>
+        <button id="btn-clear" class="ghost" style="display:none">清除</button>
+      </div>
+      <div class="search" style="margin-bottom:0">
+        <input id="rem-in" placeholder="快速记一条（决定 / 偏好 / 待办，后台自动提炼归类）" autocomplete="off">
+        <select id="rem-scope" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px">
+          <option value="global">全局记忆</option>
+          <option value="project">当前项目</option>
+        </select>
+        <button id="btn-rem">记入</button>
+      </div>
     </div>
-    <div class="card">
-      <h2>来源 · 角色 · 作用域</h2>
-      <div class="dist" id="dist"></div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="list-head">
+        <h2>当前焦点（按主题簇）</h2>
+        <span class="hint" id="focus-hint">最近有更新的主题 · 点击卡片筛选该簇记忆</span>
+      </div>
+      <div id="focus" class="focus-grid"></div>
+    </div>
+
+    <div class="grid" style="grid-template-columns:1fr 1fr;margin-bottom:14px">
+      <div class="card">
+        <div class="list-head"><h2>最近变化 · 今日新卡</h2><span class="hint" id="newhint"></span></div>
+        <div id="recent-new"></div>
+      </div>
+      <div class="card">
+        <div class="list-head"><h2>最近变化 · 改判/取代</h2><span class="hint" id="suphint"></span></div>
+        <div id="recent-sup"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="list-head"><h2>悬而未决</h2><span class="hint">点击筛选对应的记忆卡</span></div>
+      <div id="pending-chips" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="list-head">
+        <h2>压缩记忆与主题聚类</h2>
+        <span class="hint" id="mem-hint">优先召回压缩记忆 · 保留“当时为什么这么想”与演变链 · 点击查看溯源</span>
+      </div>
+      <div id="clusters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
+      <div class="filters">
+        <label><input type="checkbox" id="f-new"> 今日新卡（收件箱）</label>
+        <label><input type="checkbox" id="f-never"> 只看从未召回</label>
+        <label><input type="checkbox" id="f-uncat"> 只看未分簇</label>
+        <span class="spacer"></span>
+        <span class="hint" id="sel-count">已选 0 张</span>
+        <button class="btn danger" id="btn-batch-archive" disabled>归档选中</button>
+        <button class="btn" id="btn-batch-clear" disabled>清空选择</button>
+        <button class="btn danger" id="btn-cluster-archive" style="display:none">归档本簇</button>
+      </div>
+      <div id="memories"></div>
+      <div class="pager" id="pager-mem"></div>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:14px">
-    <div class="list-head">
-      <h2>压缩记忆与主题聚类</h2>
-      <span class="hint" id="mem-hint">优先召回压缩记忆 · 保留“当时为什么这么想”与演变链 · 点击查看溯源</span>
+  <div id="tab-ops" style="display:none">
+    <div class="grid services" id="services"></div>
+    <div class="grid stats" id="stats"></div>
+    <div class="grid charts">
+      <div class="card">
+        <h2>近 14 天新增<span class="lg ev"></span>事件<span class="lg mem"></span>记忆卡</h2>
+        <div class="bars" id="daily"></div>
+      </div>
+      <div class="card">
+        <h2>来源 · 角色 · 作用域</h2>
+        <div class="dist" id="dist"></div>
+      </div>
     </div>
-    <div id="clusters" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"></div>
-    <div class="filters">
-      <label><input type="checkbox" id="f-new"> 今日新卡（收件箱）</label>
-      <label><input type="checkbox" id="f-never"> 只看从未召回</label>
-      <label><input type="checkbox" id="f-uncat"> 只看未分簇</label>
-      <span class="spacer"></span>
-      <span class="hint" id="sel-count">已选 0 张</span>
-      <button class="btn danger" id="btn-batch-archive" disabled>归档选中</button>
-      <button class="btn" id="btn-batch-clear" disabled>清空选择</button>
-      <button class="btn danger" id="btn-cluster-archive" style="display:none">归档本簇</button>
+    <div class="card" style="margin-bottom:14px">
+      <div class="filters">
+        <select id="f-agent"><option value="">全部来源</option></select>
+        <select id="f-role">
+          <option value="">全部角色</option>
+          <option value="user">用户</option>
+          <option value="assistant">助手</option>
+        </select>
+        <span class="hint" id="list-count"></span>
+        <button class="btn mini" id="btn-clear2" style="display:none">清除搜索</button>
+      </div>
+      <div class="list-head">
+        <h2 id="list-title">最近事件</h2>
+        <span class="hint" id="list-hint">点击任意条目查看脱敏原文、归档或恢复</span>
+      </div>
+      <div id="list"></div>
+      <div class="pager" id="pager-ev"></div>
     </div>
-    <div class="search" style="margin-bottom:10px">
-      <input id="rem-in" placeholder="快速记一条（决定 / 偏好 / 待办，后台自动提炼归类）" autocomplete="off">
-      <select id="rem-scope" style="padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px">
-        <option value="global">全局记忆</option>
-        <option value="project">当前项目</option>
-      </select>
-      <button id="btn-rem">记入</button>
+    <div class="card" style="margin-bottom:14px">
+      <div class="list-head">
+        <h2>原始记忆文件（JSONL）</h2>
+        <span class="hint" id="files-hint">根目录 ~/Library/Application Support/PersonalBrain/v01/ · 点击文件名在新标签页查看原文</span>
+      </div>
+      <div id="files"></div>
+      <div class="pager" id="pager-file"></div>
     </div>
-    <div id="memories"></div>
-    <div class="pager" id="pager-mem"></div>
-  </div>
-
-  <div class="card" style="margin-bottom:14px">
-    <div class="search">
-      <input id="q" placeholder="搜索记忆（摘要优先召回，支持中文关键词；输入 原话 可回溯原文）" autocomplete="off">
-      <button id="btn-search">搜索</button>
-      <button id="btn-clear" class="ghost" style="display:none">清除</button>
-    </div>
-    <div class="filters">
-      <select id="f-agent"><option value="">全部来源</option></select>
-      <select id="f-role">
-        <option value="">全部角色</option>
-        <option value="user">用户</option>
-        <option value="assistant">助手</option>
-      </select>
-      <span class="hint" id="list-count"></span>
-    </div>
-    <div class="list-head">
-      <h2 id="list-title">最近事件</h2>
-      <span class="hint" id="list-hint">点击任意条目查看脱敏原文、归档或恢复</span>
-    </div>
-    <div id="list"></div>
-    <div class="pager" id="pager-ev"></div>
-  </div>
-
-  <div class="card" style="margin-bottom:14px">
-    <div class="list-head">
-      <h2>原始记忆文件（JSONL）</h2>
-      <span class="hint" id="files-hint">根目录 ~/Library/Application Support/PersonalBrain/v01/ · 点击文件名在新标签页查看原文</span>
-    </div>
-    <div id="files"></div>
-    <div class="pager" id="pager-file"></div>
   </div>
 </div>
 
@@ -257,6 +307,15 @@ let current = null, searching = false, detailId = null, detailKind = 'event', de
 let activeCluster = '', onlyNew = false, onlyNever = false, onlyUncat = false, selected = new Set();
 let fAgent = '', fRole = '', lastList = null;
 let evPage = 0, memPage = 0, filePage = 0;
+let activeTab = (localStorage.getItem('pb_tab') || 'mind');
+function switchTab(name){
+  activeTab = (name === 'ops') ? 'ops' : 'mind';
+  try { localStorage.setItem('pb_tab', activeTab); } catch(e){}
+  const m = $('#tab-mind'), o = $('#tab-ops');
+  if (m) m.style.display = activeTab === 'mind' ? '' : 'none';
+  if (o) o.style.display = activeTab === 'ops' ? '' : 'none';
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+}
 const PAGE_EV = 20, PAGE_MEM = 12, PAGE_FILE = 10;
 if (location.search.includes('token=')) { try { history.replaceState({}, '', location.pathname); } catch(e){} }
 
@@ -674,6 +733,7 @@ function applyStatAction(kind, act){
     if (act === 'all') { activeCluster = ''; onlyNew = false; onlyNever = false; onlyUncat = false; }
     else if (act === 'never') { onlyNever = true; onlyNew = false; onlyUncat = false; activeCluster = ''; }
     else if (act === 'uncat') { onlyUncat = true; onlyNew = false; onlyNever = false; activeCluster = ''; }
+    else if (act === 'new') { onlyNew = true; onlyUncat = false; onlyNever = false; activeCluster = ''; }
     memPage = 0;
     syncMemFilters();
     renderClusters(current.clusters);
@@ -686,6 +746,33 @@ function applyStatAction(kind, act){
 function setScope(v){
   document.cookie = 'pb_scope=' + encodeURIComponent(v) + '; path=/; max-age=31536000; samesite=lax';
   location.reload();
+}
+
+function renderFocus(){
+  if (!current) return;
+  const st = current.stats || {};
+  const cl = (current.clusters || []).filter(c => c.count > 0 && c.name !== '常规记忆' && c.name !== '未分簇');
+  const focus = cl.slice().sort((a, b) => (b.latest_ts || 0) - (a.latest_ts || 0)).slice(0, 8);
+  const el = $('#focus');
+  if (el) el.innerHTML = focus.length ? focus.map(c =>
+    `<div class="focus-card" data-focus-cluster="${esc(c.name)}" title="点击筛选该主题簇的记忆卡">
+      <div class="fc-top"><span class="fc-name">${esc(c.name)}</span><span class="fc-count">${c.count} 张</span></div>
+      <div class="fc-latest">${esc(c.latest_text || '（暂无摘要）')}</div>
+      <div class="fc-meta">最近更新 ${esc(c.latest_date || '—')} · 占活跃 ${Math.round(c.count / Math.max(1, st.memories_active || 1) * 100)}%</div>
+    </div>`).join('') : '<div class="empty">还没有记忆卡</div>';
+  const mems = current.memories || [];
+  const news = mems.filter(m => m.new_today && m.state === 'active').slice(0, 6);
+  if ($('#newhint')) $('#newhint').textContent = `今日新卡 ${st.memories_today || 0} 张`;
+  if ($('#recent-new')) $('#recent-new').innerHTML = news.length ? news.map(m => `<div class="mini-row" data-mid="${esc(m.id)}" title="点击查看该记忆卡"><span class="mr-t">${esc(m.text)}</span><span class="mr-d">${esc(m.cluster || '未分簇')}</span></div>`).join('') : '<div class="empty" style="padding:10px">今天还没有新卡</div>';
+  const sups = mems.filter(m => m.state === 'superseded').sort((a, b) => (b.updated || b.ts || 0) - (a.updated || a.ts || 0)).slice(0, 6);
+  if ($('#suphint')) $('#suphint').textContent = `历史版本 ${st.memories_superseded || 0} 张`;
+  if ($('#recent-sup')) $('#recent-sup').innerHTML = sups.length ? sups.map(m => `<div class="mini-row" data-mid="${esc(m.id)}" title="点击查看旧版本"><span class="mr-t">${esc(m.text)}</span><span class="mr-d">${esc(m.date || '')}</span></div>`).join('') : '<div class="empty" style="padding:10px">暂无改判记录</div>';
+  const chips = [
+    ['uncat', `未分簇 ${st.memories_uncat || 0} 张`, 'warn'],
+    ['never', `从未召回 ${st.memories_never_hit || 0} 张`, ''],
+    ['new', `今日待审 ${st.memories_today || 0} 张`, ''],
+  ];
+  if ($('#pending-chips')) $('#pending-chips').innerHTML = chips.map(([act, label, cls]) => `<span class="chip clickable ${cls}" data-stat-kind="filter" data-stat-act="${act}" title="点击筛选记忆卡">${esc(label)}</span>`).join('');
 }
 
 function fmtSize(n){if(!n) return '0 B';const u=['B','KB','MB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(n<10&&i>0?1:0)+' '+u[i];}
@@ -738,6 +825,7 @@ async function load(){
     renderClusters(d.clusters);
     renderMemories(d.memories);
     renderFiles(d.files);
+    renderFocus();
     if (!searching) renderList(d.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
   } catch (e) {
     $('#updated').textContent = '刷新失败：' + e.message;
@@ -750,6 +838,8 @@ async function doSearch(){
   searching = true;
   evPage = 0;
   $('#btn-clear').style.display = '';
+  if ($('#btn-clear2')) $('#btn-clear2').style.display = '';
+  switchTab('ops');
   try {
     const r = await fetch('/api/search?q=' + encodeURIComponent(q), {cache: 'no-store'});
     const d = await r.json();
@@ -760,6 +850,7 @@ async function doSearch(){
 function clearSearch(){
   searching = false;
   evPage = 0;
+  if ($('#btn-clear2')) $('#btn-clear2').style.display = 'none';
   $('#q').value = '';
   $('#btn-clear').style.display = 'none';
   if (lastList && current) renderList(current.recent, '最近事件', '点击任意条目查看脱敏原文、归档或恢复');
@@ -818,6 +909,8 @@ $('#chip-project').addEventListener('change', e => {
   location.reload();
 });
 $('#btn-clear').addEventListener('click', clearSearch);
+if ($('#btn-clear2')) $('#btn-clear2').addEventListener('click', clearSearch);
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 $('#m-close').addEventListener('click', closeDetail);
 $('#overlay').addEventListener('click', e => { if (e.target === $('#overlay')) closeDetail(); });
 $('#m-archive').addEventListener('click', () => setState('forget'));
@@ -856,6 +949,8 @@ document.addEventListener('click', e => {
     else if (sec === 'file') { filePage = page; renderFiles(current.files); }
     return;
   }
+  const fcEl = e.target.closest('[data-focus-cluster]');
+  if (fcEl) { activeCluster = fcEl.dataset.focusCluster || ''; memPage = 0; if (current) { renderClusters(current.clusters); renderMemories(current.memories); const mel = $('#memories'); if (mel) mel.scrollIntoView({behavior: 'smooth', block: 'start'}); } return; }
   const svcEl = e.target.closest('[data-svc]');
   if (svcEl) { openService(svcEl.dataset.svc); return; }
   const statEl = e.target.closest('[data-stat-kind]');
@@ -881,6 +976,7 @@ document.addEventListener('click', e => {
   if (row) { const id = row.dataset.id || ''; if (id.startsWith('m')) openMemory(id); else openDetail(id); }
 });
 
+switchTab(activeTab);
 load();
 setInterval(() => { if ($('#auto').checked) load(); }, 5000);
 </script>
