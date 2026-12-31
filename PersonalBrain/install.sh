@@ -5,19 +5,26 @@
 #      ./PersonalBrain/install.sh
 #   2) 自己的另一台 Mac（安装后自动绑定私有 Git 同步库拉取自己的记忆）：
 #      ./PersonalBrain/install.sh --sync-repo git@github.com:你的账号/你的私有同步库.git
+#   3) 内网/无外网 Mac（先用联网机执行 pack-offline.sh 制作离线包，拷过来后）：
+#      ./PersonalBrain/install.sh --offline-bundle /path/to/PersonalBrain-Offline
 
 set -euo pipefail
 
 PB="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$PB/.." && pwd)"
 SYNC_REPO=""
+OFFLINE_BUNDLE=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --sync-repo) SYNC_REPO="${2:-}"; shift 2 ;;
+    --offline-bundle) OFFLINE_BUNDLE="${2:-}"; shift 2 ;;
     *) echo "未知参数: $1"; exit 1 ;;
   esac
 done
+if [ -n "$OFFLINE_BUNDLE" ] && [ ! -d "$OFFLINE_BUNDLE" ]; then
+  echo "错误：离线包目录不存在: $OFFLINE_BUNDLE"; exit 1
+fi
 
 echo "==> [1/6] 检测系统架构与 Python 3.11+ 环境..."
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -54,10 +61,21 @@ if [ ! -x "$PB/.arm64/bin/python" ]; then
   "$SYS_PY" -m venv "$PB/.arm64"
 fi
 PY="$PB/.arm64/bin/python"
-"$PY" -m pip install --upgrade pip -q
-"$PY" -m pip install -q "openviking==0.6.0" fastapi uvicorn mcp
+if [ -n "$OFFLINE_BUNDLE" ]; then
+  echo "    离线模式：从 $OFFLINE_BUNDLE/wheels 安装 Python 依赖..."
+  "$PY" -m pip install -q --no-index --find-links "$OFFLINE_BUNDLE/wheels" "openviking==0.6.0" fastapi uvicorn mcp cryptography
+else
+  "$PY" -m pip install --upgrade pip -q
+  "$PY" -m pip install -q "openviking==0.6.0" fastapi uvicorn mcp cryptography
+fi
 
 echo "==> [2/6] 检查本地原生 Ollama 运行时..."
+if [ -n "$OFFLINE_BUNDLE" ] && [ ! -x "$PB/bin/ollama" ] && [ -d "$OFFLINE_BUNDLE/ollama-bin" ]; then
+  echo "    离线模式：复制离线包里的 Ollama 运行时到 PersonalBrain/bin/ ..."
+  mkdir -p "$PB/bin"
+  ditto "$OFFLINE_BUNDLE/ollama-bin" "$PB/bin"
+  chmod 755 "$PB/bin/ollama" 2>/dev/null || true
+fi
 need_ollama=1
 for oc in "$PB/bin/ollama" "/Applications/Ollama.app/Contents/Resources/ollama" "/opt/homebrew/bin/ollama"; do
   if [ -x "$oc" ]; then
@@ -67,6 +85,9 @@ for oc in "$PB/bin/ollama" "/Applications/Ollama.app/Contents/Resources/ollama" 
   fi
 done
 if [ "$need_ollama" -eq 1 ]; then
+  if [ -n "$OFFLINE_BUNDLE" ]; then
+    echo "错误：离线模式下未找到可用的 Ollama 运行时（需要 $OFFLINE_BUNDLE/ollama-bin 或本机已装原生 ARM64 Ollama）。"; exit 1
+  fi
   echo "    未检测到原生 ARM64 Ollama，正在下载官方 Ollama-darwin.zip 到 PersonalBrain/bin/ ..."
   TMPZ="$(mktemp /tmp/ollama-darwin.XXXXXX.zip)"
   curl -fL -C - --retry 5 "https://github.com/ollama/ollama/releases/latest/download/Ollama-darwin.zip" -o "$TMPZ"
@@ -125,12 +146,21 @@ if ! "$PB/services.sh"; then
   sleep 5
 fi
 
+if [ -n "$OFFLINE_BUNDLE" ] && [ -d "$OFFLINE_BUNDLE/models" ] && [ ! -d "$HOME/.ollama/models/blobs" ]; then
+  echo "    离线模式：复制离线包里的本地模型到 ~/.ollama/models（约 2.9GB）..."
+  mkdir -p "$HOME/.ollama"
+  ditto "$OFFLINE_BUNDLE/models" "$HOME/.ollama/models"
+fi
 for i in $(seq 1 20); do
   if curl -s http://127.0.0.1:11434/api/version >/dev/null 2>&1; then break; fi
   sleep 1
 done
-OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA_BIN" pull bge-m3
-OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA_BIN" pull qwen2.5:3b
+if [ -n "$OFFLINE_BUNDLE" ]; then
+  echo "    离线模式：跳过 ollama pull（使用 ~/.ollama/models 中已有模型）"
+else
+  OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA_BIN" pull bge-m3
+  OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA_BIN" pull qwen2.5:3b
+fi
 
 echo "==> [5/6] 自动初始化 OpenViking 0.6 独立租户密钥与客户端挂载..."
 "$PY" -E -s -c "

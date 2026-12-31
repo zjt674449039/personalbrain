@@ -53,6 +53,21 @@ git clone https://github.com/zjt674449039/personalbrain.git ~/PersonalBrain-Kit
 ~/PersonalBrain-Kit/PersonalBrain/install.sh --sync-repo https://github.com/<你的账号>/<你的私有记忆库>.git
 ```
 
+### 方式 C：内网 / 无外网 Mac（离线包安装）
+
+在能联网的 Mac（已装好 PersonalBrain）上制作离线包，把整个目录拷到内网机器后离线安装：
+
+```bash
+# 联网机：生成离线包（代码 zip + Python wheels + Ollama 运行时 + 本地模型，约 4~5 GB）
+~/PersonalBrain-Kit/PersonalBrain/pack-offline.sh ~/Desktop/PersonalBrain-Offline
+
+# 内网机：解压代码包并离线安装（全程不访问外网）
+unzip ~/PersonalBrain-Offline/PersonalBrain-Share.zip -d ~/PersonalBrain-Kit
+bash ~/PersonalBrain-Kit/PersonalBrain/install.sh --offline-bundle ~/PersonalBrain-Offline
+```
+
+前提：内网机为 Apple Silicon、有 Python 3.11+（推荐 3.13；没有可带 python.org 安装包，或装 WorkBuddy 国际版用其自带 Python）。离线安装是全新独立空白记忆库，不含打包机的记忆与密钥。
+
 ---
 
 ## 四大客户端使用方式

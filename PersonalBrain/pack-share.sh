@@ -15,7 +15,7 @@ cp "$ROOT/PersonalBrain.command" "$PKG/"
 for doc in README.md AGENTS.md; do
   [ -f "$ROOT/$doc" ] && cp "$ROOT/$doc" "$PKG/"
 done
-for f in ARCHITECTURE.md HANDOFF.md brain.py consolidate.py local_ov.py mcp_server.py worker.py dashboard.py dashboard.html prepare.py services.sh install.sh pack-share.sh check.py check_p5.py check_p6.py check_p5_2.py check_p7.py; do
+for f in ARCHITECTURE.md HANDOFF.md brain.py consolidate.py local_ov.py mcp_server.py worker.py dashboard.py dashboard.html prepare.py services.sh install.sh pack-share.sh pack-offline.sh check.py check_p5.py check_p6.py check_p5_2.py check_p7.py; do
   [ -f "$PB/$f" ] && cp "$PB/$f" "$PKG/PersonalBrain/"
 done
 
